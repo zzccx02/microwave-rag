@@ -1,3 +1,7 @@
 from microwave_rag.preprocessing.md_cleaner import clean_md
+from microwave_rag.preprocessing.formula_normalizer import (
+    normalize_formulas,
+    extract_formula_id_from_block,
+)
 
-__all__ = ["clean_md"]
+__all__ = ["clean_md", "normalize_formulas", "extract_formula_id_from_block"]

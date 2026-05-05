@@ -1,0 +1,25 @@
+llm:
+  provider: ollama
+  host: http://localhost:11434
+  model_tag: deepseek-r1:14b
+  context_window: 8192
+  temperature: 0.1
+  num_predict: 1024
+
+embedding:
+  url: http://localhost:8001
+  dim: 1024
+  model_name: BAAI/bge-m3
+
+reranker:
+  url: http://localhost:8002
+  model_name: BAAI/bge-reranker-v2-m3
+
+tokenizer:
+  hf_repo: deepseek-ai/DeepSeek-R1-Distill-Qwen-14B   # R1-14B 蒸馏自 Qwen-14B，沿用 Qwen2.5 tokenizer
+  cache_dir: .cache/tokenizers
+
+paths:
+  raw_dir: data/raw
+  interim_dir: data/interim
+  processed_dir: data/processed

@@ -1,0 +1,36 @@
+target_tokens: 800
+min_tokens: 400
+max_tokens: 1500
+overlap_sentences: 1
+
+glue_phrases:
+  - "代入"
+  - "将式"
+  - "由此可得"
+  - "由此可知"
+  - "因此"
+  - "所以"
+  - "化简得"
+  - "整理得"
+  - "整理后"
+  - "不难看出"
+  - "同理"
+  - "类似地"
+  - "注意到"
+  - "观察到"
+  - "综上"
+  - "由式"
+  - "代入上式"
+  - "可得"
+
+formula_atoms:
+  display_block_re: "\\$\\$.*?\\$\\$"
+  equation_envs:
+    - equation
+    - align
+    - eqnarray
+    - gather
+
+context_summary:
+  max_tokens: 120
+  min_tokens: 30

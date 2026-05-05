@@ -1,0 +1,73 @@
+from __future__ import annotations
+from pathlib import Path
+from typing import Any
+import yaml
+from pydantic import BaseModel, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class LLMConfig(BaseModel):
+    provider: str = "ollama"
+    host: str = "http://localhost:11434"
+    model_tag: str = "deepseek-r1:14b"
+    context_window: int = 8192
+    temperature: float = 0.1
+    num_predict: int = 1024
+
+
+class EmbeddingConfig(BaseModel):
+    url: str = "http://localhost:8001"
+    dim: int = 1024
+    model_name: str = "BAAI/bge-m3"
+
+
+class RerankerConfig(BaseModel):
+    url: str = "http://localhost:8002"
+    model_name: str = "BAAI/bge-reranker-v2-m3"
+
+
+class TokenizerConfig(BaseModel):
+    hf_repo: str = "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B"
+    cache_dir: str = ".cache/tokenizers"
+
+
+class PathsConfig(BaseModel):
+    raw_dir: str = "data/raw"
+    interim_dir: str = "data/interim"
+    processed_dir: str = "data/processed"
+
+
+class ChunkingConfig(BaseModel):
+    target_tokens: int = 800
+    min_tokens: int = 400
+    max_tokens: int = 1500
+    overlap_sentences: int = 1
+    glue_phrases: list[str] = Field(default_factory=list)
+    formula_atoms: dict[str, Any] = Field(default_factory=dict)
+    context_summary: dict[str, int] = Field(default_factory=dict)
+
+
+class AppConfig(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    llm: LLMConfig = LLMConfig()
+    embedding: EmbeddingConfig = EmbeddingConfig()
+    reranker: RerankerConfig = RerankerConfig()
+    tokenizer: TokenizerConfig = TokenizerConfig()
+    paths: PathsConfig = PathsConfig()
+    chunking: ChunkingConfig = ChunkingConfig()
+
+
+def load_config(
+    default_path: str | Path = "configs/default.yaml",
+    chunking_path: str | Path = "configs/chunking.yaml",
+) -> AppConfig:
+    base: dict[str, Any] = {}
+    for p in [default_path, chunking_path]:
+        with open(p, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+        if Path(p).name == "chunking.yaml":
+            base["chunking"] = data
+        else:
+            base.update(data)
+    return AppConfig(**base)

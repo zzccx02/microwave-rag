@@ -62,12 +62,8 @@ def load_config(
     default_path: str | Path = "configs/default.yaml",
     chunking_path: str | Path = "configs/chunking.yaml",
 ) -> AppConfig:
-    base: dict[str, Any] = {}
-    for p in [default_path, chunking_path]:
-        with open(p, "r", encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-        if Path(p).name == "chunking.yaml":
-            base["chunking"] = data
-        else:
-            base.update(data)
+    with open(default_path, "r", encoding="utf-8") as f:
+        base: dict[str, Any] = yaml.safe_load(f) or {}
+    with open(chunking_path, "r", encoding="utf-8") as f:
+        base["chunking"] = yaml.safe_load(f) or {}
     return AppConfig(**base)

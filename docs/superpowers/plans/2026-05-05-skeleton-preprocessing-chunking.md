@@ -4,9 +4,9 @@
 
 **Goal:** 把 mathpix 输出的 raw markdown（先用教材 1 章作为 fixture）端到端跑成 `data/processed/chunks.jsonl`，并附 `parents.jsonl` + `formula_index.json`，所有公式与推导链完整保留。
 
-**Architecture:** 三层流水线 — 预处理（清洗/标准化/章节树）→ 切块（公式感知两遍切分 + parent/child + contextual 增强 + 公式反向索引）→ 持久化。基础设施层并行起 Qdrant、bge-m3 embedding 服务、bge-reranker 服务、Ollama（DeepSeek-V4-13B），但本计划只验证服务可达，不入库（入库在下一份计划）。
+**Architecture:** 三层流水线 — 预处理（清洗/标准化/章节树）→ 切块（公式感知两遍切分 + parent/child + contextual 增强 + 公式反向索引）→ 持久化。基础设施层并行起 Qdrant、bge-m3 embedding 服务、bge-reranker 服务、Ollama（DeepSeek-R1-14B），但本计划只验证服务可达，不入库（入库在下一份计划）。
 
-**Tech Stack:** Python 3.11、pydantic-settings、loguru、pytest、FastAPI、FlagEmbedding、transformers（DeepSeek tokenizer）、jieba、ollama、Qdrant、Docker Compose。
+**Tech Stack:** Python 3.11、pydantic-settings、loguru、pytest、FastAPI、FlagEmbedding、transformers（Qwen2.5 tokenizer，R1-14B 蒸馏底模）、jieba、ollama、Qdrant、Docker Compose。
 
 **对齐的 spec：** `docs/specs/2026-05-05-microwave-rag-design.md`（v1.1）。
 
@@ -170,7 +170,7 @@ qdrant_storage/
 
 ```
 OLLAMA_HOST=http://localhost:11434
-OLLAMA_LLM_TAG=deepseek-v4:13b
+OLLAMA_LLM_TAG=deepseek-r1:14b
 QDRANT_URL=http://localhost:6333
 EMBEDDING_URL=http://localhost:8001
 RERANKER_URL=http://localhost:8002
@@ -219,7 +219,7 @@ git commit -m "feat: project skeleton with deps and dev tooling"
 llm:
   provider: ollama
   host: http://localhost:11434
-  model_tag: deepseek-v4:13b
+  model_tag: deepseek-r1:14b
   context_window: 8192
   temperature: 0.1
   num_predict: 1024
@@ -234,7 +234,7 @@ reranker:
   model_name: BAAI/bge-reranker-v2-m3
 
 tokenizer:
-  hf_repo: deepseek-ai/deepseek-v4-13b   # if differs, override via env
+  hf_repo: deepseek-ai/DeepSeek-R1-Distill-Qwen-14B   # R1-14B 蒸馏自 Qwen-14B，沿用 Qwen2.5 tokenizer
   cache_dir: .cache/tokenizers
 
 paths:
@@ -299,7 +299,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class LLMConfig(BaseModel):
     provider: str = "ollama"
     host: str = "http://localhost:11434"
-    model_tag: str = "deepseek-v4:13b"
+    model_tag: str = "deepseek-r1:14b"
     context_window: int = 8192
     temperature: float = 0.1
     num_predict: int = 1024
@@ -317,7 +317,7 @@ class RerankerConfig(BaseModel):
 
 
 class TokenizerConfig(BaseModel):
-    hf_repo: str = "deepseek-ai/deepseek-v4-13b"
+    hf_repo: str = "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B"
     cache_dir: str = ".cache/tokenizers"
 
 
@@ -419,7 +419,7 @@ def fixtures_dir(project_root: Path) -> Path:
 - [ ] **Step 7: Smoke test config loads**
 
 Run: `python -c "from microwave_rag.utils import load_config; c=load_config(); print(c.llm.model_tag, c.chunking.target_tokens)"`
-Expected: `deepseek-v4:13b 800`
+Expected: `deepseek-r1:14b 800`
 
 - [ ] **Step 8: Commit**
 
@@ -480,7 +480,7 @@ services:
     profiles: ["full"]
 ```
 
-> Ollama 由用户在宿主机本地跑（`ollama serve`），不进 compose，原因：用户已 `ollama pull deepseek-v4:13b` 完成；进 compose 会引入额外 GPU 透传配置，本地工作站没必要。Profiles `full` 用于一键启停 embedding/reranker。
+> Ollama 由用户在宿主机本地跑（`ollama serve`），不进 compose，原因：用户已 `ollama pull deepseek-r1:14b` 完成；进 compose 会引入额外 GPU 透传配置，本地工作站没必要。Profiles `full` 用于一键启停 embedding/reranker。
 
 - [ ] **Step 2: Start Qdrant**
 
@@ -495,11 +495,11 @@ Expected: HTTP 200，body `healthz check passed`。
 - [ ] **Step 4: Verify Ollama LLM tag locally**
 
 Run: `ollama list`
-Expected: 列表中包含 `deepseek-v4:13b`（或对应 tag）。若不同，更新 `configs/default.yaml.llm.model_tag` 与 `.env`。
+Expected: 列表中包含 `deepseek-r1:14b`（或对应 tag）。若不同，更新 `configs/default.yaml.llm.model_tag` 与 `.env`。
 
 - [ ] **Step 5: Smoke-call LLM**
 
-Run: `ollama run deepseek-v4:13b "用一句话介绍传输线"`
+Run: `ollama run deepseek-r1:14b "用一句话介绍传输线"`
 Expected: 返回一段中文文字，无错误。
 
 - [ ] **Step 6: Commit**
@@ -751,7 +751,7 @@ git commit -m "feat: bge-reranker-v2-m3 FastAPI service"
 
 ---
 
-## Task 6: Ollama 客户端（DeepSeek-V4-13B）
+## Task 6: Ollama 客户端（DeepSeek-R1-14B）
 
 **Files:**
 - Create: `src/microwave_rag/generation/__init__.py`
@@ -762,7 +762,7 @@ git commit -m "feat: bge-reranker-v2-m3 FastAPI service"
 
 ```python
 import pytest
-from microwave_rag.generation.ollama_client import OllamaClient
+from microwave_rag.generation.ollama_client import OllamaClient, strip_think
 
 
 @pytest.mark.integration
@@ -772,12 +772,14 @@ def test_ollama_generate_returns_chinese(app_config):
         model_tag=app_config.llm.model_tag,
     )
     out = client.generate(
-        system="You are a helpful assistant. Answer in Chinese.",
+        system="你是助手。直接用一句话回答，不要思考过程。",
         user="请用一句话回答：什么是特性阻抗？",
-        max_tokens=120,
+        max_tokens=200,
         temperature=0.0,
     )
     assert out.strip()
+    # Returned content must NOT contain raw <think> tags after stripping
+    assert "<think>" not in out and "</think>" not in out
     assert any("一" <= ch <= "鿿" for ch in out)
 
 
@@ -790,6 +792,27 @@ def test_ollama_client_constructs_payload():
     assert payload["messages"][0]["role"] == "system"
     assert payload["messages"][1]["role"] == "user"
     assert payload["stream"] is False
+
+
+def test_strip_think_removes_block():
+    raw = "<think>let me think...\nstep 1\n</think>\n\n答案是42。"
+    assert strip_think(raw) == "答案是42。"
+
+
+def test_strip_think_removes_unclosed_leading_block():
+    # R1 sometimes outputs <think> without closing if num_predict is small
+    raw = "<think>partial reasoning that got truncated"
+    assert strip_think(raw) == ""
+
+
+def test_strip_think_passthrough_when_no_block():
+    raw = "纯净答案，无 think 段。"
+    assert strip_think(raw) == raw
+
+
+def test_strip_think_handles_multiple_blocks():
+    raw = "<think>a</think>part1<think>b</think>part2"
+    assert strip_think(raw) == "part1part2"
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -800,9 +823,9 @@ Expected: ImportError / ModuleNotFoundError on `OllamaClient`.
 - [ ] **Step 3: Write `src/microwave_rag/generation/__init__.py`**
 
 ```python
-from microwave_rag.generation.ollama_client import OllamaClient
+from microwave_rag.generation.ollama_client import OllamaClient, strip_think
 
-__all__ = ["OllamaClient"]
+__all__ = ["OllamaClient", "strip_think"]
 ```
 
 - [ ] **Step 4: Write `src/microwave_rag/generation/ollama_client.py`**
@@ -810,15 +833,39 @@ __all__ = ["OllamaClient"]
 ```python
 from __future__ import annotations
 from typing import Any
+import re
 import httpx
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
+_UNCLOSED_THINK_RE = re.compile(r"<think>.*\Z", re.DOTALL)
+
+
+def strip_think(text: str) -> str:
+    """Remove <think>...</think> blocks emitted by DeepSeek-R1.
+
+    - Removes well-formed <think>...</think> spans (greedy across newlines).
+    - If output starts with an unclosed <think> (truncated reasoning), returns
+      empty string — the model never emitted a real answer.
+    """
+    cleaned = _THINK_BLOCK_RE.sub("", text)
+    cleaned = _UNCLOSED_THINK_RE.sub("", cleaned)
+    return cleaned.strip()
+
+
 class OllamaClient:
-    def __init__(self, host: str, model_tag: str, timeout: float = 120.0) -> None:
+    def __init__(
+        self,
+        host: str,
+        model_tag: str,
+        timeout: float = 300.0,
+        strip_reasoning: bool = True,
+    ) -> None:
         self.host = host.rstrip("/")
         self.model_tag = model_tag
         self.timeout = timeout
+        self.strip_reasoning = strip_reasoning
 
     def _build_payload(
         self,
@@ -853,7 +900,8 @@ class OllamaClient:
             r = c.post(f"{self.host}/api/chat", json=payload)
             r.raise_for_status()
             data = r.json()
-        return data["message"]["content"]
+        content = data["message"]["content"]
+        return strip_think(content) if self.strip_reasoning else content
 ```
 
 - [ ] **Step 5: Configure pytest integration mark**
@@ -880,12 +928,12 @@ Expected: PASS, output contains Chinese characters.
 
 ```bash
 git add src/microwave_rag/generation/ tests/test_ollama_client.py pyproject.toml
-git commit -m "feat: ollama client wrapper with retry; integration tested against deepseek-v4:13b"
+git commit -m "feat: ollama client wrapper with retry; integration tested against deepseek-r1:14b"
 ```
 
 ---
 
-## Task 7: DeepSeek tokenizer 工具
+## Task 7: Tokenizer 工具（Qwen2.5，R1-14B 蒸馏底模）
 
 **Files:**
 - Create: `src/microwave_rag/utils/tokenizer.py`
@@ -953,7 +1001,7 @@ Expected: PASS.
 - [ ] **Step 5: Run integration test (downloads tokenizer ~1MB)**
 
 Run: `pytest tests/test_tokenizer.py -m integration -v`
-Expected: PASS. Note: if `deepseek-ai/deepseek-v4-13b` HF repo name differs, override via env or update `configs/default.yaml`.
+Expected: PASS. Note: if `deepseek-ai/DeepSeek-R1-Distill-Qwen-14B` HF repo name differs, override via env or update `configs/default.yaml`.
 
 - [ ] **Step 6: Commit**
 
@@ -2969,7 +3017,7 @@ git commit -m "test: end-to-end ingest assertion on normalized fixture"
 
 完成本计划后，应满足：
 
-- ✅ 三服务（Qdrant、bge-m3、bge-reranker-v2-m3）可通过 docker compose 启停；Ollama DeepSeek-V4-13B 可用
+- ✅ 三服务（Qdrant、bge-m3、bge-reranker-v2-m3）可通过 docker compose 启停；Ollama DeepSeek-R1-14B 可用
 - ✅ `pytest -v` 全绿（含 18+ 个单元/集成测试，其中 20 条不可切样本用于回归）
 - ✅ `python scripts/run_ingest.py` 能把任意一段教材原文跑成 `parents.jsonl + chunks.jsonl + formula_index.json`
 - ✅ chunks.jsonl 字段与 spec §6.5 schema 一致

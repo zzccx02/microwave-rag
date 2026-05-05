@@ -2,7 +2,7 @@
 
 | 字段 | 值 |
 |---|---|
-| 文档版本 | v1.0 |
+| 文档版本 | v1.1 |
 | 日期 | 2026-05-05 |
 | 状态 | Draft（待评审） |
 | 适用范围 | 单本中文微波电子学教材（约 700–800 页）的本地 RAG 问答系统，先做章节级 Demo，再扩到全书 |
@@ -92,7 +92,7 @@ Query
                   parent 回填 + 公式回填（按编号） + 章节路径
                                          │
                                          ▼
-                          Qwen (Ollama) 生成答案 + LaTeX 公式
+                       DeepSeek-V4-13B (Ollama) 生成 + LaTeX 公式
                                          │
                                          ▼
                        答案 + 章节级原文引用 + trace
@@ -104,7 +104,7 @@ Query
 | 模块 | 职责 | 关键依赖 |
 |---|---|---|
 | `preprocessing` | mathpix 输出清洗、公式标准化、章节树构建 | regex, markdown-it-py |
-| `chunking` | 公式感知切块、parent/child、contextual enrich、公式编号反向索引 | tiktoken/qwen tokenizer, jieba |
+| `chunking` | 公式感知切块、parent/child、contextual enrich、公式编号反向索引 | transformers（DeepSeek tokenizer）、jieba |
 | `indexing` | 三类索引构建：Qdrant 双向量、BM25、LightRAG 图谱 | qdrant-client, lightrag, FlagEmbedding |
 | `retrieval` | 三路召回 + RRF + reranker | 同上 |
 | `generation` | Ollama 调用、上下文拼装、引用溯源 | ollama-python |
@@ -117,18 +117,23 @@ Query
 
 ### 4.1 模型选择
 
-| 角色 | Demo 阶段 | 全书阶段 | 显存预算 |
-|---|---|---|---|
-| 生成 LLM | Qwen2.5-7B-Instruct（Q5_K_M, Ollama） | Qwen2.5-14B-Instruct（Q4_K_M） | 7B≈6GB / 14B≈10GB |
-| 抽取 LLM | 同上 | 同上（离线批跑） | — |
-| Embedding | **bge-m3**（独立 FastAPI 服务） | 同 | ≈2.5GB |
-| Reranker | bge-reranker-v2-m3（独立服务） | 同 | ≈2GB |
+**所有大模型角色（生成 / 抽取 / Contextual 摘要）统一使用 DeepSeek-V4-13B**，避免多模型混用引入的语义漂移与 prompt 适配成本。Demo 与全书阶段使用同一模型，仅索引规模与评估集扩展。
 
-**显存编排策略**（关键）：
+| 角色 | 模型 | 显存预算 |
+|---|---|---|
+| 生成 LLM | DeepSeek-V4-13B（Q4_K_M, Ollama） | ≈8GB |
+| 抽取 LLM（LightRAG + contextual） | DeepSeek-V4-13B（同实例，离线批跑） | 同上 |
+| Embedding | **bge-m3**（独立 FastAPI 服务） | ≈2.5GB |
+| Reranker | bge-reranker-v2-m3（独立服务） | ≈2GB |
 
-- **Demo 阶段（7B）**：三个模型可全部驻留 GPU，约 10.5GB，留 5GB 余量。
-- **全书阶段（14B）**：LLM 独占 GPU；Embedding 与 Reranker 移至 CPU（Reranker 仅对 ~50 个候选打分，CPU 可接受；Embedding 在线 query 时只编码 1 条，CPU 也可接受；离线建库时把 LLM 卸载，Embedding 临时上 GPU）。
-- 通过 Ollama `keep_alive` 控制模型驻留；通过 docker 启停切换嵌入服务的 device。
+**显存编排策略**（关键，针对 5060 Ti 16GB）：
+
+- **常态**：DeepSeek-V4-13B Q4 ≈ 8GB + KV cache（8K context）≈ 1.5GB + embedding 2.5GB + reranker 2GB ≈ **14GB**，三模型可同时驻留 GPU，留 ~2GB 头寸应对碎片与突发。
+- **吃紧时**：query 阶段把 reranker 推到 CPU（仅对 ~50 个候选打分，CPU 几百毫秒可接受）；ingest 阶段把 LLM 卸载（Ollama `OLLAMA_KEEP_ALIVE=0`）让 embedding 独占。
+- 通过 Ollama `keep_alive` 与 docker compose `--profile` 控制三模型的 GPU 占用切换。
+- **量化降级预案**：若 KV cache 在长上下文下溢出，降级为 Q4_0 或减小生成上下文窗口至 6K。
+
+> ⚠️ **待用户确认**：`deepseek-v4 13B` 的具体 Ollama tag 名（如 `deepseek-v4:13b-q4_K_M`）以官方/Ollama Library 为准。本文档中所有 LLM 调用都通过 `configs/default.yaml` 的 `llm.model_tag` 字段统一配置，便于切换。
 
 ### 4.2 基础设施
 
@@ -223,7 +228,7 @@ raw.md
 - `min_tokens = 400`
 - `max_tokens = 1500`
 - `overlap_sentences = 1`
-- `tokenizer = Qwen2.5 tokenizer`
+- `tokenizer = DeepSeek-V4 tokenizer`（与生成 LLM 一致，token 计数才能对齐）
 
 算法：
 
@@ -331,7 +336,7 @@ raw.md
 
 定制 prompt 路径：`configs/prompts/lightrag_entity_zh.txt`、`lightrag_relation_zh.txt`。
 
-抽取使用本地 Qwen 7B/14B，离线批跑，预计 700 页约 4–8 小时（视 chunk 数）。
+抽取使用本地 DeepSeek-V4-13B（Q4_K_M），离线批跑，预计 700 页约 4–8 小时（视 chunk 数与并发度）。
 
 ---
 
@@ -441,7 +446,8 @@ RRF 公式：`score(d) = Σ_i w_i / (k + rank_i(d))`
 | 检索 | dense only / +sparse / +LightRAG / full hybrid |
 | 上下文增强 | ±contextual enrichment |
 | 重排 | ±reranker |
-| LLM 规模 | 7B / 14B |
+| LLM 量化精度 | Q4_K_M / Q5_K_M / Q8_0（同一 DeepSeek-V4-13B） |
+| 生成上下文窗口 | 4K / 8K / 12K |
 | 生成上下文 | child only / +parent 回填 / +公式回填 |
 
 ### 9.5 验收门槛
@@ -553,7 +559,7 @@ Week 9-10 ███ 阶段7: 前端 + 答辩
 ### 11.3 Demo → 全书 切换关键点
 
 - Demo 阶段不要纠结切块策略最优，先打通流水线
-- 全书阶段切换 LLM 到 14B（Ollama `pull qwen2.5:14b-instruct-q4_K_M`），调整显存编排
+- LLM 始终使用 DeepSeek-V4-13B Q4_K_M，Demo 与全书阶段保持一致；扩到全书时只增加索引规模与评估集，模型与 prompt 不变
 - 全书阶段重新跑一次 LightRAG 抽取（夜间批跑，预留 8 小时）
 - 评估集需重新扩充
 
@@ -565,8 +571,9 @@ Week 9-10 ███ 阶段7: 前端 + 答辩
 |---|---|---|---|
 | mathpix OCR 噪声超预期 | 高 | 高（污染整条流水线） | 上线前 2–3 天专门做清洗 + 规则迭代；维护人工修复清单 |
 | 公式感知切块逻辑漏 case | 中 | 高 | 必须有「不可切样本」回归测试；提交前手抽 100 个 chunk 看 |
-| 16GB 显存吃紧（14B+三服务） | 中 | 中 | Demo 用 7B；全书阶段 embedding/reranker 走 CPU |
-| LightRAG 抽取耗时长 | 高 | 低 | 离线夜间批跑；先用 7B 跑出 Demo，全书再换 14B 抽取 |
+| 16GB 显存吃紧（13B+三服务） | 中 | 中 | 默认三模型同驻（约 14GB）；吃紧时 reranker/embedding 临时下 CPU；Ollama `keep_alive` 控制 LLM 驻留 |
+| LightRAG 抽取耗时长 | 高 | 低 | 离线夜间批跑；Demo 阶段先在 2–3 章上验证抽取 prompt 质量，再扩全书 |
+| `deepseek-v4 13B` Ollama tag 不存在或命名不同 | 低 | 中 | 上线前先 `ollama pull` 验证；`configs/default.yaml.llm.model_tag` 单点切换；备选可降级为 DeepSeek-V3 / Qwen2.5-14B |
 | LightRAG 图谱质量差（默认 prompt） | 高 | 中 | 中文理工定制 prompt；首次抽完抽样 50 条人工评质量 |
 | 生成阶段公式被改写 | 中 | 高（公式准确性是核心评估维度） | Prompt 强约束 + 公式准确性独立打分 + 后处理校验 |
 | 评估集偏向定义题，难评推导能力 | 中 | 中 | 强制 L4/L5 由人工出题，占总数 ≥ 25% |
@@ -608,4 +615,5 @@ Week 9-10 ███ 阶段7: 前端 + 答辩
 
 | 日期 | 评审人 | 状态 | 备注 |
 |---|---|---|---|
-| 2026-05-05 | — | Draft | 待用户评审 |
+| 2026-05-05 | — | Draft v1.0 | 初版 |
+| 2026-05-05 | 用户 | Draft v1.1 | 统一所有大模型角色为 DeepSeek-V4-13B；调整显存编排与消融维度 |

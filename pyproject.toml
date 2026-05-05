@@ -37,6 +37,9 @@ where = ["src"]
 testpaths = ["tests"]
 addopts = "-v"
 asyncio_mode = "auto"
+markers = [
+    "integration: requires running services (ollama/embedding/reranker)",
+]
 
 [tool.ruff]
 line-length = 100

@@ -1,0 +1,102 @@
+[
+  {
+    "name": "display_formula_with_id",
+    "md": "前文。\n\n$$\nZ_0 = \\sqrt{\\frac{L}{C}} \\tag{3-3}\n$$\n<!--formula-id:3-3-->\n\n后文。",
+    "must_be_together": ["$$", "Z_0 = \\sqrt", "<!--formula-id:3-3-->"]
+  },
+  {
+    "name": "align_environment",
+    "md": "推导：\n\n\\begin{align}\nA &= B \\\\\nB &= C\n\\end{align}\n\n后文。",
+    "must_be_together": ["\\begin{align}", "A &= B", "\\end{align}"]
+  },
+  {
+    "name": "derivation_chain_因此",
+    "md": "设 $V = V_0 e^{j\\omega t}$。代入电报方程可得波动方程。因此电压沿线传播。",
+    "must_be_together": ["代入电报方程可得波动方程", "因此电压沿线传播"]
+  },
+  {
+    "name": "derivation_chain_由此可得",
+    "md": "已知 $\\beta = \\omega \\sqrt{LC}$。由此可得相速度 $v_p = 1/\\sqrt{LC}$。",
+    "must_be_together": ["已知", "由此可得相速度"]
+  },
+  {
+    "name": "derivation_chain_整理得",
+    "md": "原方程为 $aX + bY = c$，整理得 $X = (c - bY)/a$。",
+    "must_be_together": ["原方程为", "整理得"]
+  },
+  {
+    "name": "table_atom",
+    "md": "对比表：\n\n| 参量 | 含义 |\n|---|---|\n| Z0 | 特性阻抗 |\n| Γ | 反射系数 |\n\n以上为常用记号。",
+    "must_be_together": ["| 参量 | 含义 |", "| Z0 | 特性阻抗 |", "| Γ | 反射系数 |"]
+  },
+  {
+    "name": "ordered_list_atom",
+    "md": "推导步骤：\n\n1. 写出方程\n2. 分离变量\n3. 求解通解\n\n依次进行。",
+    "must_be_together": ["1. 写出方程", "2. 分离变量", "3. 求解通解"]
+  },
+  {
+    "name": "formula_introduces_variable",
+    "md": "定义反射系数 $\\Gamma = (Z_L - Z_0)/(Z_L + Z_0)$。其中 $Z_L$ 为负载阻抗。",
+    "must_be_together": ["定义反射系数", "其中 $Z_L$"]
+  },
+  {
+    "name": "代入式_reference",
+    "md": "已得 $\\Gamma$ 表达式。代入式(3-5)即可写出驻波比 $\\rho = (1+|\\Gamma|)/(1-|\\Gamma|)$。",
+    "must_be_together": ["已得 $\\Gamma$ 表达式", "代入式(3-5)即可写出驻波比"]
+  },
+  {
+    "name": "并列推导_同理_类似地",
+    "md": "对电压方程求解可得 $V = V^+ e^{-jkz} + V^- e^{jkz}$。同理对电流方程求解可得 $I = (V^+ e^{-jkz} - V^- e^{jkz})/Z_0$。",
+    "must_be_together": ["对电压方程求解", "同理对电流方程求解"]
+  },
+  {
+    "name": "formula_with_chinese_paren",
+    "md": "$$\nP = V I^* \\quad （4-1）\n$$\n<!--formula-id:4-1-->",
+    "must_be_together": ["$$", "P = V I^*", "<!--formula-id:4-1-->"]
+  },
+  {
+    "name": "long_derivation_three_steps",
+    "md": "设 $u(z,t) = U(z) e^{j\\omega t}$。代入波动方程得 $U'' + k^2 U = 0$。整理得通解为 $U(z) = A e^{-jkz} + B e^{jkz}$。",
+    "must_be_together": ["代入波动方程得", "整理得通解为"]
+  },
+  {
+    "name": "definition_then_assertion",
+    "md": "定义品质因数 $Q = \\omega L/R$。注意到 $Q$ 越大，谐振峰越尖锐。",
+    "must_be_together": ["定义品质因数", "注意到 $Q$ 越大"]
+  },
+  {
+    "name": "formula_then_explanation",
+    "md": "$$\n\\rho = \\frac{1+|\\Gamma|}{1-|\\Gamma|} \\tag{3-7}\n$$\n<!--formula-id:3-7-->\n\n其中 $\\rho \\geq 1$，等号当且仅当全匹配时成立。",
+    "must_be_together": ["<!--formula-id:3-7-->", "其中 $\\rho \\geq 1$"]
+  },
+  {
+    "name": "纯文本_短段",
+    "md": "微波频段通常指 300 MHz 到 300 GHz 之间。在该频段电路尺寸与波长可比。",
+    "must_be_together": ["微波频段通常指 300 MHz 到 300 GHz 之间", "在该频段电路尺寸与波长可比"]
+  },
+  {
+    "name": "推导_由式",
+    "md": "由式(3-1)代入(3-2)消去 $I$ 可得 $\\partial^2 V/\\partial z^2 = LC \\partial^2 V/\\partial t^2$。",
+    "must_be_together": ["由式(3-1)代入(3-2)消去 $I$", "可得"]
+  },
+  {
+    "name": "假设_引出",
+    "md": "假设传输线无损耗，即 $R = G = 0$。则电报方程简化为波动方程。",
+    "must_be_together": ["假设传输线无损耗", "则电报方程简化为波动方程"]
+  },
+  {
+    "name": "短公式块紧邻文字",
+    "md": "无损线满足 $R = 0$ 且 $G = 0$。",
+    "must_be_together": ["无损线满足", "$R = 0$ 且 $G = 0$"]
+  },
+  {
+    "name": "代入上式",
+    "md": "已知波速 $v = 1/\\sqrt{LC}$。代入上式可得相位常数 $\\beta = \\omega/v$。",
+    "must_be_together": ["已知波速", "代入上式可得相位常数"]
+  },
+  {
+    "name": "综上_收尾",
+    "md": "$\\Gamma$ 描述反射，$\\rho$ 描述驻波比。综上，二者通过 $\\rho = (1+|\\Gamma|)/(1-|\\Gamma|)$ 联系。",
+    "must_be_together": ["综上，二者通过"]
+  }
+]

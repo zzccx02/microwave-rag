@@ -26,10 +26,7 @@ If Docker is not yet installed, T2-T3 can write code but smoke tests requiring s
 microwave-rag/
 ├── pyproject.toml                                # MODIFY: add qdrant-client, rank-bm25, lightrag deps
 ├── configs/
-│   ├── default.yaml                              # MODIFY: add qdrant.collection, indexing.bm25_path, indexing.lightrag_dir
-│   └── prompts/
-│       ├── lightrag_entity_zh.txt                # NEW (T5)
-│       └── lightrag_relation_zh.txt              # NEW (T5)
+│   └── default.yaml                              # MODIFY: add qdrant.collection, indexing.bm25_path, indexing.lightrag_dir
 ├── src/microwave_rag/
 │   ├── chunking/
 │   │   └── schema.py                             # MODIFY (T1): add _effective_leaves
@@ -38,6 +35,7 @@ microwave-rag/
 │       ├── embedder_client.py                    # NEW (T2)
 │       ├── qdrant_store.py                       # NEW (T3)
 │       ├── bm25_index.py                         # NEW (T4)
+│       ├── lightrag_zh_config.py                 # NEW (T5): entity types + Chinese few-shot
 │       └── lightrag_builder.py                   # NEW (T6)
 ├── scripts/
 │   ├── 03_build_vector.py                        # NEW (T7)
@@ -49,6 +47,7 @@ microwave-rag/
     ├── test_embedder_client.py                   # NEW (T2)
     ├── test_qdrant_store.py                      # NEW (T3)
     ├── test_bm25_index.py                        # NEW (T4)
+    ├── test_lightrag_zh_config.py                # NEW (T5)
     ├── test_lightrag_builder.py                  # NEW (T6)
     └── test_full_ingest_smoke.py                 # NEW (T9)
 ```
@@ -301,11 +300,11 @@ Locate the `dependencies = [...]` block in `pyproject.toml`. Add the following e
 ```toml
     "qdrant-client>=1.10",
     "rank-bm25>=0.2.2",
-    "lightrag-hku>=1.0",
+    "lightrag-hku>=1.4.16",
 ```
 
 Run: `pip install -e .[dev]`
-Expected: `Successfully installed ...`. If `lightrag-hku` is not the correct PyPI package name (check `pip search` is deprecated, instead try `pip install lightrag-hku` and observe), substitute the actual package: it may be `lightrag` directly on PyPI. Document the installed package name in the commit message.
+Expected: `Successfully installed ...`. The user has already verified this install works against `lightrag-hku 1.4.16` (built from HKUDS/LightRAG GitHub commit `568c0077`, available on PyPI as `lightrag-hku`).
 
 - [ ] **Step 2: Write the failing test**
 
@@ -876,160 +875,260 @@ git commit -m "feat(indexing): BM25Index with formula-aware jieba tokenization"
 
 ---
 
-## Task 5: LightRAG Chinese-physics prompts
+## Task 5: LightRAG Chinese physics customization
 
-LightRAG's default English entity-extraction prompt produces poor results on Chinese physics text — it tries to extract entities like "person" and "organization", missing physics concepts entirely. This task replaces the prompts.
+**Important — LightRAG 1.4.16 architecture**: LightRAG does NOT take a custom entity-extraction prompt. It has built-in `entity_extraction_system_prompt` and `entity_extraction_user_prompt` with placeholders `{entity_types}`, `{language}`, `{examples}`, `{tuple_delimiter}`, `{completion_delimiter}`, `{input_text}`. Customization happens via:
+
+1. `addon_params={"entity_types": [...], "language": "Chinese"}` — fills placeholders
+2. `lightrag.prompt.PROMPTS["entity_extraction_examples"] = [...]` — replaces the few-shot examples (a `list[str]`)
+
+Entities AND relations are extracted **in the same call**, not separate prompts. Output schema:
+- Entity row: `entity<|#|>NAME<|#|>TYPE<|#|>DESCRIPTION`
+- Relation row: `relation<|#|>SRC<|#|>TGT<|#|>KEYWORDS<|#|>DESCRIPTION`
+- Closing line: `<|COMPLETE|>`
+
+This task ships a Python module (not text files) holding our Chinese physics types and few-shot examples.
 
 **Files:**
-- Create: `configs/prompts/lightrag_entity_zh.txt`
-- Create: `configs/prompts/lightrag_relation_zh.txt`
+- Create: `src/microwave_rag/indexing/lightrag_zh_config.py`
+- Create: `tests/test_lightrag_zh_config.py`
 
-- [ ] **Step 1: Write entity prompt**
+- [ ] **Step 1: Write the failing test**
 
-`configs/prompts/lightrag_entity_zh.txt`:
+```python
+# tests/test_lightrag_zh_config.py
+from microwave_rag.indexing.lightrag_zh_config import (
+    ENTITY_TYPES_ZH,
+    LANGUAGE,
+    EXAMPLES_ZH,
+)
 
-```
-你是一名《微波电子学》教材知识图谱构建助手。请从以下中文文本中抽取实体。
 
-## 实体类型限定（务必只使用这些类型）
+def test_entity_types_are_chinese_physics_categories():
+    expected = {"物理量", "电路元件", "公式编号", "数学符号", "物理现象", "方法", "单位"}
+    assert expected.issubset(set(ENTITY_TYPES_ZH))
 
-- 物理量：例如 电压、电流、阻抗、特性阻抗、反射系数、驻波比、相位常数、波长、频率、能量、功率、电场强度、磁场强度、电荷密度
-- 电路元件：例如 电感、电容、电阻、传输线、波导、谐振腔、滤波器、耦合器、放大器
-- 公式编号：例如 (3.2.5)、(3-1)、(2.15)
-- 数学符号：例如 β、ω、Z₀、Γ、ρ、∇²
-- 物理现象：例如 反射、谐振、驻波、群聚、调制、空间电荷波
-- 方法/技术：例如 分离变量法、史密斯圆图、阻抗匹配、扰动法、小信号近似
-- 单位：例如 欧姆、法拉、亨利、赫兹、伏特、安培
 
-## 输出格式
+def test_language_is_chinese():
+    assert LANGUAGE in {"Chinese", "中文"}
 
-每行一个实体，格式为：
-`实体名 | 类型 | 简短描述（≤30字）`
 
-不要输出表头、解释或编号。如果文本中没有上述类型的实体，返回空。
+def test_examples_is_nonempty_list_of_strings():
+    assert isinstance(EXAMPLES_ZH, list)
+    assert len(EXAMPLES_ZH) >= 1
+    assert all(isinstance(e, str) for e in EXAMPLES_ZH)
 
-## 文本
 
-{input_text}
+def test_examples_use_lightrag_delimiters():
+    """Each example must contain the entity row + relation row + completion
+    delimiter syntax that lightrag's parser expects."""
+    for ex in EXAMPLES_ZH:
+        assert "<|#|>" in ex or "{tuple_delimiter}" in ex
+        assert "<|COMPLETE|>" in ex or "{completion_delimiter}" in ex
+        assert "entity" in ex
+        assert "relation" in ex
 
-## 实体（按出现顺序）
 
-```
-
-- [ ] **Step 2: Write relation prompt**
-
-`configs/prompts/lightrag_relation_zh.txt`:
-
-```
-你是一名《微波电子学》教材知识图谱构建助手。给定一段文本和已识别的实体列表，请抽取实体之间的关系。
-
-## 关系类型限定（务必只使用这些类型）
-
-- 推导自：A 由 B 推导而来
-- 等价于：在某条件下 A 与 B 等价
-- 特例为：A 是 B 的特例
-- 反例为：A 是 B 的反例
-- 构成：A 是 B 的组成部分
-- 用于求解：A 用于求解 B
-- 是...的近似：A 是 B 在某条件下的近似
-- 在...条件下成立：A 仅在某条件下成立
-- 取值：A 的典型值是 B（如 阻抗 取值 50Ω）
-- 引用：A 引用了公式编号 B
-- 描述：A 描述（属于）现象/方法 B
-
-## 输出格式
-
-每行一个关系，格式为：
-`源实体 -> 目标实体 | 关系类型 | 上下文证据片段（≤50字，原文摘抄）`
-
-不要输出表头、解释或编号。如果实体之间没有上述类型的关系，返回空。
-
-## 文本
-
-{input_text}
-
-## 已识别实体
-
-{entity_list}
-
-## 关系
-
+def test_examples_contain_chinese_physics_content():
+    """At least one example must cite a real physics concept."""
+    joined = "\n".join(EXAMPLES_ZH)
+    assert any(term in joined for term in ["传输线", "特性阻抗", "驻波", "电磁", "波导", "谐振"])
 ```
 
-- [ ] **Step 3: Sanity check (no test needed for prompt files)**
+- [ ] **Step 2: Run to verify failure**
 
-Run: `python -c "from pathlib import Path; ent=Path('configs/prompts/lightrag_entity_zh.txt').read_text(encoding='utf-8'); rel=Path('configs/prompts/lightrag_relation_zh.txt').read_text(encoding='utf-8'); assert '{input_text}' in ent and '{input_text}' in rel and '{entity_list}' in rel; print('ok')"`
-Expected: `ok`
+Run: `pytest tests/test_lightrag_zh_config.py -v`
+Expected: ImportError on `lightrag_zh_config`.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 3: Write `src/microwave_rag/indexing/lightrag_zh_config.py`**
+
+```python
+"""Chinese-physics customization for LightRAG entity/relation extraction.
+
+LightRAG 1.4.16 fills its entity-extraction prompt from `addon_params`
+and `lightrag.prompt.PROMPTS["entity_extraction_examples"]`. We provide
+those values here so the extraction targets physics concepts instead of
+the default novel-domain entities (Person/Organization/etc.).
+
+Output rows that the LLM must produce per chunk:
+  entity<|#|>NAME<|#|>TYPE<|#|>DESCRIPTION
+  relation<|#|>SRC<|#|>TGT<|#|>KEYWORDS<|#|>DESCRIPTION
+followed by a final <|COMPLETE|> marker.
+"""
+from __future__ import annotations
+
+
+LANGUAGE = "Chinese"
+
+
+ENTITY_TYPES_ZH: list[str] = [
+    "物理量",       # 电压、阻抗、波长、频率、相位常数 等
+    "电路元件",     # 电感、电容、传输线、波导、谐振腔 等
+    "公式编号",     # (3.2.5)、(3-1) 等
+    "数学符号",     # β、ω、Z₀、Γ、∇² 等
+    "物理现象",     # 反射、谐振、驻波、群聚、空间电荷波 等
+    "方法",         # 分离变量法、史密斯圆图、阻抗匹配、扰动法 等
+    "单位",         # 欧姆、法拉、赫兹、伏特 等
+]
+
+
+# Few-shot examples in LightRAG's strict format. Use literal '{tuple_delimiter}'
+# / '{completion_delimiter}' placeholders — LightRAG substitutes them at
+# extraction time. The Entity_types preamble must enumerate the Chinese types.
+_EX1 = """<Entity_types>
+["物理量","电路元件","公式编号","数学符号","物理现象","方法","单位"]
+
+<Input Text>
+```
+传输线的特性阻抗 $Z_0 = \\sqrt{L/C}$ 仅取决于传输线的几何结构与介质参数，与频率无关。式 (3.2.1) 给出了在无耗情况下的简化形式。当负载阻抗 $Z_L$ 与 $Z_0$ 相等时，反射系数 $\\Gamma$ 为零，传输线处于阻抗匹配状态。
+```
+
+<Output>
+entity{tuple_delimiter}特性阻抗{tuple_delimiter}物理量{tuple_delimiter}传输线上电压与电流的比值，仅由传输线结构与介质决定，记作 Z_0。
+entity{tuple_delimiter}传输线{tuple_delimiter}电路元件{tuple_delimiter}用于传输高频信号的导波结构，其特性阻抗由几何与介质决定。
+entity{tuple_delimiter}负载阻抗{tuple_delimiter}物理量{tuple_delimiter}接在传输线末端的负载呈现的阻抗，记作 Z_L。
+entity{tuple_delimiter}反射系数{tuple_delimiter}物理量{tuple_delimiter}入射波与反射波的复振幅之比，记作 Γ。
+entity{tuple_delimiter}阻抗匹配{tuple_delimiter}方法{tuple_delimiter}通过使负载阻抗与特性阻抗相等以消除反射的技术。
+entity{tuple_delimiter}(3.2.1){tuple_delimiter}公式编号{tuple_delimiter}给出无耗传输线特性阻抗简化形式的公式。
+entity{tuple_delimiter}Z_0{tuple_delimiter}数学符号{tuple_delimiter}特性阻抗的常用记号。
+entity{tuple_delimiter}Γ{tuple_delimiter}数学符号{tuple_delimiter}反射系数的常用记号。
+relation{tuple_delimiter}特性阻抗{tuple_delimiter}传输线{tuple_delimiter}描述, 物理量归属{tuple_delimiter}特性阻抗是传输线的固有物理量。
+relation{tuple_delimiter}阻抗匹配{tuple_delimiter}反射系数{tuple_delimiter}使...为零, 条件{tuple_delimiter}阻抗匹配条件下反射系数为零。
+relation{tuple_delimiter}负载阻抗{tuple_delimiter}特性阻抗{tuple_delimiter}相等条件{tuple_delimiter}负载阻抗等于特性阻抗时实现阻抗匹配。
+relation{tuple_delimiter}(3.2.1){tuple_delimiter}特性阻抗{tuple_delimiter}定义{tuple_delimiter}式 (3.2.1) 定义了无耗情况下的特性阻抗。
+{completion_delimiter}
+
+"""
+
+_EX2 = """<Entity_types>
+["物理量","电路元件","公式编号","数学符号","物理现象","方法","单位"]
+
+<Input Text>
+```
+对于无耗传输线，相位常数 $\\beta = \\omega \\sqrt{LC}$，群速度 $v_g = d\\omega / d\\beta$。当工作频率远低于截止频率时，色散可以忽略，群速度近似等于相速度。式 (4-7) 给出了波导的截止频率。
+```
+
+<Output>
+entity{tuple_delimiter}相位常数{tuple_delimiter}物理量{tuple_delimiter}电磁波在传输线上每单位长度产生的相位变化，记作 β。
+entity{tuple_delimiter}群速度{tuple_delimiter}物理量{tuple_delimiter}波包能量传播的速度，定义为角频率对相位常数的导数。
+entity{tuple_delimiter}相速度{tuple_delimiter}物理量{tuple_delimiter}电磁波等相位面的传播速度。
+entity{tuple_delimiter}截止频率{tuple_delimiter}物理量{tuple_delimiter}波导能传播某模式的最低频率。
+entity{tuple_delimiter}色散{tuple_delimiter}物理现象{tuple_delimiter}不同频率分量传播速度不同导致波形畸变的现象。
+entity{tuple_delimiter}波导{tuple_delimiter}电路元件{tuple_delimiter}用于约束并引导电磁波传播的金属管道结构。
+entity{tuple_delimiter}β{tuple_delimiter}数学符号{tuple_delimiter}相位常数的常用记号。
+entity{tuple_delimiter}(4-7){tuple_delimiter}公式编号{tuple_delimiter}给出波导截止频率的公式。
+relation{tuple_delimiter}群速度{tuple_delimiter}相位常数{tuple_delimiter}定义关系{tuple_delimiter}群速度由角频率对相位常数的导数定义。
+relation{tuple_delimiter}群速度{tuple_delimiter}相速度{tuple_delimiter}近似关系, 低频条件{tuple_delimiter}远低于截止频率时群速度近似等于相速度。
+relation{tuple_delimiter}色散{tuple_delimiter}群速度{tuple_delimiter}导致差异{tuple_delimiter}色散使不同频率分量的群速度不同。
+relation{tuple_delimiter}截止频率{tuple_delimiter}波导{tuple_delimiter}属性{tuple_delimiter}截止频率是波导对特定模式的固有属性。
+relation{tuple_delimiter}(4-7){tuple_delimiter}截止频率{tuple_delimiter}定义{tuple_delimiter}式 (4-7) 给出截止频率的计算式。
+{completion_delimiter}
+
+"""
+
+
+EXAMPLES_ZH: list[str] = [_EX1, _EX2]
+```
+
+- [ ] **Step 4: Update `src/microwave_rag/indexing/__init__.py`**
+
+```python
+from microwave_rag.indexing.embedder_client import EmbedderClient
+from microwave_rag.indexing.qdrant_store import QdrantStore, chunk_id_to_uuid
+from microwave_rag.indexing.bm25_index import BM25Index, tokenize_for_bm25
+from microwave_rag.indexing.lightrag_zh_config import (
+    ENTITY_TYPES_ZH,
+    LANGUAGE,
+    EXAMPLES_ZH,
+)
+
+__all__ = [
+    "EmbedderClient",
+    "QdrantStore",
+    "chunk_id_to_uuid",
+    "BM25Index",
+    "tokenize_for_bm25",
+    "ENTITY_TYPES_ZH",
+    "LANGUAGE",
+    "EXAMPLES_ZH",
+]
+```
+
+- [ ] **Step 5: Run tests**
+
+Run: `pytest tests/test_lightrag_zh_config.py -v`
+Expected: 5 PASS.
+
+- [ ] **Step 6: Commit**
 
 ```bash
-git add configs/prompts/lightrag_entity_zh.txt configs/prompts/lightrag_relation_zh.txt
-git commit -m "feat(prompts): Chinese physics entity + relation extraction prompts for LightRAG"
+git add src/microwave_rag/indexing/lightrag_zh_config.py src/microwave_rag/indexing/__init__.py tests/test_lightrag_zh_config.py
+git commit -m "feat(indexing): Chinese-physics entity types and few-shot examples for LightRAG extraction"
 ```
 
 ---
 
 ## Task 6: LightRAGBuilder
 
-LightRAG's API: `LightRAG(working_dir=..., llm_model_func=..., embedding_func=...)`. The exact import path depends on the package version (`lightrag` vs `lightrag-hku`). This task wires our `OllamaClient` and `EmbedderClient` into LightRAG and inserts chunk content as documents.
+Wires our `OllamaClient` (deepseek-r1:14b) and `EmbedderClient` (bge-m3) into LightRAG 1.4.16, injects Chinese physics types via `addon_params`, and overrides `entity_extraction_examples` with our few-shot demos from T5.
 
 **Files:**
 - Create: `src/microwave_rag/indexing/lightrag_builder.py`
 - Modify: `src/microwave_rag/indexing/__init__.py`
 - Create: `tests/test_lightrag_builder.py`
 
-- [ ] **Step 1: Verify the LightRAG package and import path**
-
-Run:
-```
-python -c "import lightrag; print(lightrag.__version__); from lightrag import LightRAG; print('ok')"
-```
-
-If the import fails, the package may be `lightrag-hku` exporting differently. Try:
-```
-python -c "from lightrag import LightRAG; from lightrag.utils import EmbeddingFunc; print('ok')"
-```
-
-Once you find the working import, use it consistently below. **If neither import works, report DONE_WITH_CONCERNS** with the import error — the user can pin a different version.
-
-- [ ] **Step 2: Write the failing test**
+- [ ] **Step 1: Write the failing test**
 
 ```python
 # tests/test_lightrag_builder.py
-from unittest.mock import patch, MagicMock, AsyncMock
-import pytest
+from unittest.mock import patch, MagicMock
 from pathlib import Path
 from microwave_rag.indexing.lightrag_builder import LightRAGBuilder
 
 
-def test_init_loads_prompt_files(tmp_path: Path, fixtures_dir: Path):
-    ent = tmp_path / "ent.txt"
-    rel = tmp_path / "rel.txt"
-    ent.write_text("entity prompt with {input_text}", encoding="utf-8")
-    rel.write_text("relation prompt with {input_text} and {entity_list}", encoding="utf-8")
+def test_builder_overrides_prompts_examples(tmp_path: Path):
+    """The builder must replace lightrag.prompt.PROMPTS['entity_extraction_examples']
+    with the Chinese physics few-shot examples from lightrag_zh_config."""
+    with patch("microwave_rag.indexing.lightrag_builder.LightRAG") as mock_rag_cls:
+        mock_rag_cls.return_value = MagicMock()
+        from lightrag.prompt import PROMPTS
+        original_examples = PROMPTS.get("entity_extraction_examples")
+        try:
+            LightRAGBuilder(
+                working_dir=str(tmp_path / "storage"),
+                llm_client=MagicMock(),
+                embedder=MagicMock(),
+            )
+            assert PROMPTS["entity_extraction_examples"] != original_examples
+            joined = "\n".join(PROMPTS["entity_extraction_examples"])
+            assert "传输线" in joined or "特性阻抗" in joined
+        finally:
+            if original_examples is not None:
+                PROMPTS["entity_extraction_examples"] = original_examples
 
-    with patch("microwave_rag.indexing.lightrag_builder.LightRAG") as mock_rag:
-        builder = LightRAGBuilder(
+
+def test_builder_passes_chinese_addon_params(tmp_path: Path):
+    """LightRAG must be constructed with addon_params containing our Chinese
+    entity types and language='Chinese'."""
+    with patch("microwave_rag.indexing.lightrag_builder.LightRAG") as mock_rag_cls:
+        mock_rag_cls.return_value = MagicMock()
+        LightRAGBuilder(
             working_dir=str(tmp_path / "storage"),
             llm_client=MagicMock(),
             embedder=MagicMock(),
-            entity_prompt_path=ent,
-            relation_prompt_path=rel,
         )
-        assert "entity prompt" in builder.entity_prompt
-        assert "relation prompt" in builder.relation_prompt
+        kwargs = mock_rag_cls.call_args.kwargs
+        addon = kwargs.get("addon_params", {})
+        assert "entity_types" in addon
+        assert "物理量" in addon["entity_types"]
+        assert "电路元件" in addon["entity_types"]
+        assert addon.get("language") in {"Chinese", "中文"}
 
 
-def test_insert_chunks_calls_lightrag_per_chunk(tmp_path: Path):
-    ent = tmp_path / "ent.txt"
-    rel = tmp_path / "rel.txt"
-    ent.write_text("e {input_text}", encoding="utf-8")
-    rel.write_text("r {input_text} {entity_list}", encoding="utf-8")
-
+def test_insert_chunks_calls_rag_insert_per_chunk(tmp_path: Path):
     chunks = [
-        {"id": "c1", "content": "a", "section_path": ["s"]},
-        {"id": "c2", "content": "b", "section_path": ["s"]},
+        {"id": "c1", "content": "传输线特性阻抗", "section_path": ["第3章", "3.2"]},
+        {"id": "c2", "content": "驻波比", "section_path": ["第3章", "3.3"]},
     ]
     with patch("microwave_rag.indexing.lightrag_builder.LightRAG") as mock_rag_cls:
         mock_rag = MagicMock()
@@ -1040,23 +1139,47 @@ def test_insert_chunks_calls_lightrag_per_chunk(tmp_path: Path):
             working_dir=str(tmp_path / "storage"),
             llm_client=MagicMock(),
             embedder=MagicMock(),
-            entity_prompt_path=ent,
-            relation_prompt_path=rel,
         )
         n = builder.insert_chunks(chunks)
 
     assert n == 2
     assert mock_rag.insert.call_count == 2
+    # Section path is prepended to each insert
+    inserted_texts = [call.args[0] for call in mock_rag.insert.call_args_list]
+    assert any("第3章" in t for t in inserted_texts)
+
+
+def test_embedding_func_wraps_embedder_client(tmp_path: Path):
+    """The async embedding callback must call EmbedderClient.embed and return
+    the dense vectors only."""
+    embedder = MagicMock()
+    embedder.embed.return_value = {"dense": [[0.1, 0.2], [0.3, 0.4]]}
+
+    with patch("microwave_rag.indexing.lightrag_builder.LightRAG") as mock_rag_cls:
+        mock_rag_cls.return_value = MagicMock()
+        builder = LightRAGBuilder(
+            working_dir=str(tmp_path / "storage"),
+            llm_client=MagicMock(),
+            embedder=embedder,
+        )
+        emb_func_arg = mock_rag_cls.call_args.kwargs["embedding_func"]
+        # In LightRAG 1.4.16 this is an EmbeddingFunc dataclass with a `.func`
+        # attribute; on older versions it's a plain async callable.
+        callable_func = getattr(emb_func_arg, "func", emb_func_arg)
+
+        import asyncio
+        result = asyncio.run(callable_func(["text1", "text2"]))
+
+    assert result == [[0.1, 0.2], [0.3, 0.4]]
+    embedder.embed.assert_called_once()
 ```
 
-- [ ] **Step 3: Run to verify failure**
+- [ ] **Step 2: Run to verify failure**
 
 Run: `pytest tests/test_lightrag_builder.py -v`
 Expected: ImportError.
 
-- [ ] **Step 4: Write `src/microwave_rag/indexing/lightrag_builder.py`**
-
-The exact API differs by LightRAG version. The skeleton below assumes the synchronous `LightRAG.insert(text)` API. If your version requires `await rag.ainsert(...)`, wrap with `asyncio.run(...)`. The skeleton also relies on `lightrag.PROMPTS` being a mutable module-level dict — if it isn't in your version, pass the prompts via constructor kwargs whose names match what your version exposes (e.g., `entity_extract_prompt=...`).
+- [ ] **Step 3: Write `src/microwave_rag/indexing/lightrag_builder.py`**
 
 ```python
 from __future__ import annotations
@@ -1064,56 +1187,56 @@ from pathlib import Path
 from typing import Any
 
 from lightrag import LightRAG
-# The following imports may need adjustment based on the installed LightRAG version.
-# If `lightrag.utils.EmbeddingFunc` doesn't exist, use the equivalent class from your version.
-try:
-    from lightrag.utils import EmbeddingFunc
-except ImportError:
-    EmbeddingFunc = None  # type: ignore
+from lightrag.utils import EmbeddingFunc
+from lightrag.prompt import PROMPTS
 
 from microwave_rag.generation import OllamaClient
 from microwave_rag.indexing.embedder_client import EmbedderClient
+from microwave_rag.indexing.lightrag_zh_config import (
+    ENTITY_TYPES_ZH,
+    LANGUAGE,
+    EXAMPLES_ZH,
+)
 from microwave_rag.utils.logger import get_logger
 
 log = get_logger("lightrag_builder")
 
 
 class LightRAGBuilder:
+    """Wraps LightRAG with our Ollama LLM, bge-m3 embedder, and Chinese-physics
+    customization (entity types + few-shot examples)."""
+
     def __init__(
         self,
         *,
         working_dir: str,
         llm_client: OllamaClient,
         embedder: EmbedderClient,
-        entity_prompt_path: str | Path,
-        relation_prompt_path: str | Path,
+        embedding_dim: int = 1024,
+        max_token_size: int = 8192,
     ) -> None:
-        self.entity_prompt = Path(entity_prompt_path).read_text(encoding="utf-8")
-        self.relation_prompt = Path(relation_prompt_path).read_text(encoding="utf-8")
         self.llm_client = llm_client
         self.embedder = embedder
 
-        # Override LightRAG global prompts with our custom ones.
-        # This relies on lightrag.PROMPTS dict being mutable. If your LightRAG
-        # version exposes prompts differently (e.g., constructor kwargs), adjust.
-        try:
-            from lightrag import PROMPTS  # type: ignore
-            PROMPTS["entity_extraction"] = self.entity_prompt
-            PROMPTS["entity_continue_extraction"] = self.entity_prompt
-            # Relation extraction prompt key name depends on version
-            for key in ("relation_extraction", "relations_extraction"):
-                if key in PROMPTS:
-                    PROMPTS[key] = self.relation_prompt
-        except ImportError:
-            log.warning("lightrag.PROMPTS not importable; relying on default prompts")
+        # Replace LightRAG's default English few-shot examples with our
+        # Chinese physics ones. This is a global mutation of the lightrag
+        # PROMPTS dict — acceptable because we control the LightRAG
+        # instance lifecycle and don't run multiple builders concurrently
+        # against different domains.
+        PROMPTS["entity_extraction_examples"] = EXAMPLES_ZH
 
         Path(working_dir).mkdir(parents=True, exist_ok=True)
 
-        async def _llm_func(prompt: str, system_prompt: str | None = None,
-                            history_messages: list[dict] | None = None,
-                            **kwargs: Any) -> str:
+        async def _llm_func(
+            prompt: str,
+            system_prompt: str | None = None,
+            history_messages: list[dict] | None = None,
+            **kwargs: Any,
+        ) -> str:
+            # LightRAG passes the full system+user prompt; OllamaClient already
+            # strips <think>...</think> via strip_reasoning=True (default).
             return self.llm_client.generate(
-                system=system_prompt or "你是一名严谨的中文助手。",
+                system=system_prompt or "You are a knowledge graph specialist.",
                 user=prompt,
                 max_tokens=kwargs.get("max_tokens", 2048),
                 temperature=kwargs.get("temperature", 0.0),
@@ -1123,47 +1246,50 @@ class LightRAGBuilder:
             out = self.embedder.embed(texts, return_dense=True, return_sparse=False)
             return out["dense"]
 
-        if EmbeddingFunc is not None:
-            embedding_arg = EmbeddingFunc(
-                embedding_dim=1024,
-                max_token_size=8192,
-                func=_embedding_func,
-            )
-        else:
-            embedding_arg = _embedding_func
+        embedding_func = EmbeddingFunc(
+            embedding_dim=embedding_dim,
+            max_token_size=max_token_size,
+            func=_embedding_func,
+        )
 
         self.rag = LightRAG(
             working_dir=str(working_dir),
             llm_model_func=_llm_func,
-            embedding_func=embedding_arg,
+            embedding_func=embedding_func,
+            addon_params={
+                "entity_types": ENTITY_TYPES_ZH,
+                "language": LANGUAGE,
+            },
         )
 
     def insert_chunks(self, chunks: list[dict]) -> int:
+        """Insert each chunk's content (with section path prefix) into LightRAG.
+        Each insert triggers entity+relation extraction via the LLM, so this is
+        slow (~10-30s/chunk on deepseek-r1:14b)."""
         n = 0
         for c in chunks:
             text = c["content"]
             section_path = " > ".join(c.get("section_path", []))
             if section_path:
                 text = f"[{section_path}]\n{text}"
-            try:
-                # LightRAG's sync API
-                self.rag.insert(text)
-            except AttributeError:
-                # Fall back to async API
-                import asyncio
-                asyncio.run(self.rag.ainsert(text))
+            self.rag.insert(text)
             n += 1
-            if n % 10 == 0:
+            if n % 5 == 0:
                 log.info("inserted {}/{} chunks into lightrag", n, len(chunks))
         return n
 ```
 
-- [ ] **Step 5: Update `src/microwave_rag/indexing/__init__.py`**
+- [ ] **Step 4: Update `src/microwave_rag/indexing/__init__.py`**
 
 ```python
 from microwave_rag.indexing.embedder_client import EmbedderClient
 from microwave_rag.indexing.qdrant_store import QdrantStore, chunk_id_to_uuid
 from microwave_rag.indexing.bm25_index import BM25Index, tokenize_for_bm25
+from microwave_rag.indexing.lightrag_zh_config import (
+    ENTITY_TYPES_ZH,
+    LANGUAGE,
+    EXAMPLES_ZH,
+)
 from microwave_rag.indexing.lightrag_builder import LightRAGBuilder
 
 __all__ = [
@@ -1172,20 +1298,23 @@ __all__ = [
     "chunk_id_to_uuid",
     "BM25Index",
     "tokenize_for_bm25",
+    "ENTITY_TYPES_ZH",
+    "LANGUAGE",
+    "EXAMPLES_ZH",
     "LightRAGBuilder",
 ]
 ```
 
-- [ ] **Step 6: Run tests**
+- [ ] **Step 5: Run tests**
 
 Run: `pytest tests/test_lightrag_builder.py -v`
-Expected: 2 PASS.
+Expected: 4 PASS.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add src/microwave_rag/indexing/ tests/test_lightrag_builder.py
-git commit -m "feat(indexing): LightRAGBuilder with custom Chinese physics prompts"
+git add src/microwave_rag/indexing/lightrag_builder.py src/microwave_rag/indexing/__init__.py tests/test_lightrag_builder.py
+git commit -m "feat(indexing): LightRAGBuilder wires deepseek-r1 + bge-m3 + Chinese addon_params"
 ```
 
 ---
@@ -1344,8 +1473,6 @@ def main() -> None:
         working_dir=working_dir,
         llm_client=llm,
         embedder=embedder,
-        entity_prompt_path="configs/prompts/lightrag_entity_zh.txt",
-        relation_prompt_path="configs/prompts/lightrag_relation_zh.txt",
     )
     n = builder.insert_chunks(chunks)
     log.info("inserted {} chunks into lightrag at {}", n, working_dir)

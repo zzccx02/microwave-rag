@@ -21,6 +21,9 @@ services:
     environment:
       - MODEL_NAME=BAAI/bge-m3
       - DEVICE=cpu  # set cuda when LLM is not on GPU
+      # huggingface.co is slow/unreachable in China; route to hf-mirror
+      - HF_ENDPOINT=https://hf-mirror.com
+      - HF_HUB_ENABLE_HF_TRANSFER=0
     volumes:
       - ./.cache/hf:/root/.cache/huggingface
     restart: unless-stopped
@@ -34,6 +37,8 @@ services:
     environment:
       - MODEL_NAME=BAAI/bge-reranker-v2-m3
       - DEVICE=cpu
+      - HF_ENDPOINT=https://hf-mirror.com
+      - HF_HUB_ENABLE_HF_TRANSFER=0
     volumes:
       - ./.cache/hf:/root/.cache/huggingface
     restart: unless-stopped

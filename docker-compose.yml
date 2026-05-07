@@ -13,33 +13,13 @@ services:
       interval: 10s
       retries: 5
 
-  embedding:
-    build: ./services/embedding_server
-    container_name: mwrag-embedding
-    ports:
-      - "8001:8001"
-    environment:
-      - MODEL_NAME=BAAI/bge-m3
-      - DEVICE=cpu  # set cuda when LLM is not on GPU
-      # huggingface.co is slow/unreachable in China; route to hf-mirror
-      - HF_ENDPOINT=https://hf-mirror.com
-      - HF_HUB_ENABLE_HF_TRANSFER=0
-    volumes:
-      - ./.cache/hf:/root/.cache/huggingface
-    restart: unless-stopped
-    profiles: ["full"]
-
-  reranker:
-    build: ./services/reranker_server
-    container_name: mwrag-reranker
-    ports:
-      - "8002:8002"
-    environment:
-      - MODEL_NAME=BAAI/bge-reranker-v2-m3
-      - DEVICE=cpu
-      - HF_ENDPOINT=https://hf-mirror.com
-      - HF_HUB_ENABLE_HF_TRANSFER=0
-    volumes:
-      - ./.cache/hf:/root/.cache/huggingface
-    restart: unless-stopped
-    profiles: ["full"]
+# ---------------------------------------------------------------------------
+# embedding (bge-m3) and reranker (bge-reranker-v2-m3) used to live here in
+# the "full" profile but moved to the host so they can use the local Blackwell
+# GPU directly (zero passthrough overhead, simpler dependency management,
+# avoids fighting Docker network issues we hit with pytorch.org and HF).
+#
+# Start them with PowerShell scripts (each in its own window):
+#     scripts\start_embedding.ps1   # http://localhost:8001
+#     scripts\start_reranker.ps1    # http://localhost:8002
+# ---------------------------------------------------------------------------

@@ -32,3 +32,15 @@ paths:
 indexing:
   bm25_path: data/processed/bm25_index.pkl
   lightrag_dir: data/processed/lightrag_storage
+
+retrieval:
+  dense_top_k: 30
+  sparse_top_k: 30
+  graph_top_k: 20
+  rrf_k: 60
+  rrf_weights:
+    dense: 1.0
+    sparse: 0.8
+    graph: 0.6
+  rerank_top_n: 8
+  rerank_pool: 50

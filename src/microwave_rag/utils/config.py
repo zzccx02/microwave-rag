@@ -58,6 +58,18 @@ class IndexingConfig(BaseModel):
     lightrag_dir: str = "data/processed/lightrag_storage"
 
 
+class RetrievalConfig(BaseModel):
+    dense_top_k: int = 30
+    sparse_top_k: int = 30
+    graph_top_k: int = 20
+    rrf_k: int = 60
+    rrf_weights: dict[str, float] = Field(
+        default_factory=lambda: {"dense": 1.0, "sparse": 0.8, "graph": 0.6}
+    )
+    rerank_top_n: int = 8
+    rerank_pool: int = 50
+
+
 class AppConfig(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -69,6 +81,7 @@ class AppConfig(BaseSettings):
     paths: PathsConfig = PathsConfig()
     chunking: ChunkingConfig = ChunkingConfig()
     indexing: IndexingConfig = IndexingConfig()
+    retrieval: RetrievalConfig = RetrievalConfig()
 
 
 def load_config(

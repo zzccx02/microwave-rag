@@ -9,7 +9,7 @@ COPY requirements.txt .
 # 3. Install remaining deps from Tsinghua mirror; --no-cache-dir to keep image lean
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
         -i https://pypi.tuna.tsinghua.edu.cn/simple && \
-    pip install --no-cache-dir torch==2.3.0+cpu \
+    pip install --no-cache-dir torch==2.6.0+cpu \
         --index-url https://download.pytorch.org/whl/cpu \
         --timeout 180 --retries 5 && \
     pip install --no-cache-dir -r requirements.txt \

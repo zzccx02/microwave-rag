@@ -118,3 +118,21 @@ def test_provenance_records_each_unit():
     out = builder.build([(c["id"], 0.9, c) for c in chunks])
     assert isinstance(out["provenance"], list)
     assert any(p["chunk_id"] == "c1" for p in out["provenance"])
+
+
+def test_marker_in_text_matches_provenance_chunk_id():
+    """The [chunk: X] marker rendered in context MUST equal provenance.chunk_id
+    so that citation extraction can map LLM citations back to provenance."""
+    chunks = [_child("c1", "p1", "短")]
+    builder = ContextBuilder(
+        parents_by_id={"p1": _parent("p1", "前文 短 后文。")},
+        chunks_by_id={"c1": chunks[0]},
+        formula_index={}, tokenizer=FakeTok(),
+        max_tokens=200,
+    )
+    out = builder.build([(c["id"], 0.9, c) for c in chunks])
+    # parent gets upgraded; its rendered marker must still be c1, not p1
+    assert "[chunk: c1]" in out["text"]
+    assert "[chunk: p1]" not in out["text"]
+    # provenance chunk_id matches the marker
+    assert out["provenance"][0]["chunk_id"] == "c1"

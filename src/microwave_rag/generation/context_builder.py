@@ -131,7 +131,7 @@ class ContextBuilder:
             tag = ""
             if u["kind"] == "formula_extra":
                 tag = "[补充公式] "
-            parts.append(f"### {tag}{header}\n[chunk: {u['id']}]\n{u['content']}")
+            parts.append(f"### {tag}{header}\n[chunk: {u['source_chunk_id']}]\n{u['content']}")
             provenance.append({
                 "kind": u["kind"],
                 "chunk_id": u["source_chunk_id"],

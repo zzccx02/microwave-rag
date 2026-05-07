@@ -55,6 +55,52 @@ def _leaves(sections: list[SectionNode]) -> list[SectionNode]:
     return out
 
 
+def _effective_leaves(sections: list[SectionNode], md: str) -> list[tuple[SectionNode, str]]:
+    """Yield (node, suffix) pairs for chunking-eligible sections.
+
+    For each section node, returns:
+      - (node, "") if node is a leaf (no children)
+      - (pseudo_node, ".intro") for a non-leaf node IFF it has non-trivial
+        text content between its heading line and its first child's start
+      - Recurses into children regardless
+
+    The suffix is appended to the parent_id slug so pseudo-leaves don't
+    collide with their child-leaves' ids.
+    """
+    out: list[tuple[SectionNode, str]] = []
+
+    def has_intro(n: SectionNode) -> bool:
+        if not n.children:
+            return False
+        first_child_start = n.children[0].char_range[0]
+        intro = md[n.char_range[0]:first_child_start]
+        # Strip the heading line itself
+        nl = intro.find("\n")
+        body = intro[nl + 1:] if nl >= 0 else ""
+        return bool(body.strip())
+
+    def walk(n: SectionNode) -> None:
+        if not n.children:
+            out.append((n, ""))
+            return
+        if has_intro(n):
+            first_child_start = n.children[0].char_range[0]
+            pseudo = SectionNode(
+                title=n.title,
+                level=n.level,
+                char_range=(n.char_range[0], first_child_start),
+                children=[],
+                parent=n.parent,
+            )
+            out.append((pseudo, ".intro"))
+        for c in n.children:
+            walk(c)
+
+    for r in sections:
+        walk(r)
+    return out
+
+
 def _extract_referenced(text: str) -> list[str]:
     seen: list[str] = []
     for m in _REF_RE.finditer(text):
@@ -78,10 +124,10 @@ def build_chunks(
     parents: list[ParentChunk] = []
     children: list[FinalChild] = []
 
-    for leaf in _leaves(sections):
+    for leaf, suffix in _effective_leaves(sections, md):
         body = md[leaf.char_range[0] : leaf.char_range[1]]
         path = leaf.path
-        slug = _slug(path)
+        slug = _slug(path) + suffix
         parent_id = f"parent.{slug}"
         parents.append(ParentChunk(
             id=parent_id,

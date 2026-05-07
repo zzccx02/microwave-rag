@@ -11,9 +11,11 @@ llm:
     - tag: deepseek-r1:14b
       label: DeepSeek-R1 14B（推理强，慢 ~70s）
       reasoning: true
-    - tag: qwen2.5:14b-instruct
-      label: Qwen2.5 14B Instruct（速度快 ~10-15s）
+      supports_thinking: false  # R1 thinking 是固定的，不能切换
+    - tag: qwen3:14b
+      label: Qwen3 14B（默认 ~10-15s，可开思考模式）
       reasoning: false
+      supports_thinking: true   # qwen3 支持 /think /no_think 软开关
   context_window: 8192
   temperature: 0.1
   num_predict: 1024

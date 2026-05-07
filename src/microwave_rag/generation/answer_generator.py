@@ -10,6 +10,7 @@ class LLMLike(Protocol):
         max_tokens: int,
         temperature: float,
         model_tag: str | None = None,
+        enable_thinking: bool | None = None,
     ) -> str: ...
 
 
@@ -36,10 +37,14 @@ class AnswerGenerator:
         query: str,
         context_text: str,
         model_tag: str | None = None,
+        enable_thinking: bool | None = None,
     ) -> dict:
-        """If `model_tag` is given, route to that ollama model instead of the
-        default bound at construction. Used by the API to support per-request
-        model selection (deepseek-r1 vs qwen2.5 etc.)."""
+        """Args:
+          model_tag: optional ollama tag override (runtime model selection).
+          enable_thinking: optional thinking-mode soft-switch for Qwen3.
+            None means model uses its default; True forces /think; False forces
+            /no_think for fast direct answers.
+        """
         user = self.prompt_template.format(context=context_text, query=query)
         raw = self.llm.generate(
             system=SYSTEM_PROMPT,
@@ -47,9 +52,11 @@ class AnswerGenerator:
             max_tokens=self.max_tokens,
             temperature=self.temperature,
             model_tag=model_tag,
+            enable_thinking=enable_thinking,
         )
         return {
             "answer": raw.strip(),
             "raw": raw,
             "model_tag_used": model_tag,
+            "thinking_used": enable_thinking,
         }

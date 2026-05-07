@@ -11,6 +11,9 @@ class LLMOption(BaseModel):
     tag: str
     label: str
     reasoning: bool = False
+    # Whether this model honors the `/think` `/no_think` soft-switch in the
+    # user message tail. True for Qwen3-family; False for everything else.
+    supports_thinking: bool = False
 
 
 class LLMConfig(BaseModel):

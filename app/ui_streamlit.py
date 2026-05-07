@@ -56,6 +56,7 @@ default_tag = models_data["default"]
 
 with st.sidebar:
     st.header("⚙️ 设置")
+    enable_thinking: bool | None = None  # None = server-side default
     if model_options:
         labels = [m["label"] for m in model_options]
         tags = [m["tag"] for m in model_options]
@@ -71,10 +72,23 @@ with st.sidebar:
             help="不同模型的速度和推理能力不同。切换后立即生效，无需重启服务。",
         )
         selected_tag = tags[labels.index(selected_label)]
-        # Show a small caption hinting at speed/reasoning trade-off
         chosen = next(m for m in model_options if m["tag"] == selected_tag)
-        if chosen.get("reasoning"):
-            st.caption("⚙️ 推理模式：会生成思考过程，速度较慢但推导能力强")
+
+        # Thinking-mode toggle for Qwen3-family models
+        if chosen.get("supports_thinking"):
+            think_on = st.toggle(
+                "🧠 开启思考模式",
+                value=False,
+                help="开启后模型会先思考再回答（速度慢 3-5 倍，但推导题更准确）。"
+                     "默认关闭，适合定义、公式、概念查询。",
+            )
+            enable_thinking = bool(think_on)
+            if think_on:
+                st.caption("🧠 思考模式：~30-60 秒，适合推导题")
+            else:
+                st.caption("⚡ 直答模式：~10-15 秒，适合定义/公式查找")
+        elif chosen.get("reasoning"):
+            st.caption("⚙️ 内置推理模式：会生成思考过程，速度较慢但推导能力强")
         else:
             st.caption("⚡ 直答模式：速度快，适合定义、公式、概念查询")
     else:
@@ -96,23 +110,30 @@ with st.form("query_form", clear_on_submit=False):
     submitted = st.form_submit_button("提问", use_container_width=False)
 
 if submitted and query.strip():
-    with st.spinner(f"正在检索并生成回答（{selected_tag}）..."):
+    spinner_msg = f"正在检索并生成回答（{selected_tag}"
+    if enable_thinking is True:
+        spinner_msg += " · 🧠 思考"
+    elif enable_thinking is False:
+        spinner_msg += " · ⚡ 直答"
+    spinner_msg += "）..."
+
+    with st.spinner(spinner_msg):
+        payload: dict = {"query": query.strip(), "model": selected_tag}
+        if enable_thinking is not None:
+            payload["enable_thinking"] = enable_thinking
         try:
-            r = requests.post(
-                f"{API_URL}/query",
-                json={"query": query.strip(), "model": selected_tag},
-                timeout=600,
-            )
+            r = requests.post(f"{API_URL}/query", json=payload, timeout=600)
             r.raise_for_status()
             data = r.json()
         except Exception as e:
             st.error(f"请求失败：{e}")
             st.stop()
 
-    # Cache result in history (record which model was used for this query)
+    # Cache result in history (record which model + thinking mode was used)
     st.session_state.history.insert(0, {
         "query": query.strip(),
         "model": selected_tag,
+        "thinking": enable_thinking,
         "data": data,
     })
     st.session_state.history = st.session_state.history[:5]
@@ -122,7 +143,13 @@ if submitted and query.strip():
 if st.session_state.history:
     latest = st.session_state.history[0]
     st.subheader("回答")
-    st.caption(f"使用模型：`{latest.get('model', '?')}`")
+    _think_label = ""
+    _t = latest.get("thinking")
+    if _t is True:
+        _think_label = " · 🧠 思考模式"
+    elif _t is False:
+        _think_label = " · ⚡ 直答模式"
+    st.caption(f"使用模型：`{latest.get('model', '?')}`{_think_label}")
     # st.markdown handles inline $...$ and block $$...$$ via KaTeX automatically
     st.markdown(latest["data"]["answer"])
 

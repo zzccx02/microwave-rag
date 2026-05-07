@@ -27,16 +27,24 @@ class QueryPipeline:
         self.generator = generator
         self.chunks_by_id = chunks_by_id
 
-    def query(self, q: str, model_tag: str | None = None) -> dict[str, Any]:
+    def query(
+        self,
+        q: str,
+        model_tag: str | None = None,
+        enable_thinking: bool | None = None,
+    ) -> dict[str, Any]:
         """Run the full retrieval+generation pipeline.
 
-        `model_tag`: optional ollama model override (e.g., "qwen2.5:14b-instruct").
-        If None, uses the model bound at AnswerGenerator construction time.
+        Args:
+          model_tag: optional ollama tag override (e.g., "qwen3:14b").
+          enable_thinking: Qwen3 soft-switch. None=model default;
+            True=/think; False=/no_think (fast direct answer).
+            Ignored by models that don't honor the switch (DeepSeek-R1).
         """
         retrieved = self.retriever.search(q)
         log.info(
-            "retrieved {} chunks for query: {!r} (model={})",
-            len(retrieved), q[:60], model_tag or "default",
+            "retrieved {} chunks for query: {!r} (model={}, think={})",
+            len(retrieved), q[:60], model_tag or "default", enable_thinking,
         )
 
         if not retrieved:
@@ -46,12 +54,16 @@ class QueryPipeline:
                 "trace": {
                     "query": q, "retrieved_count": 0, "context_tokens": 0,
                     "retrieval_results": [], "model_tag": model_tag,
+                    "enable_thinking": enable_thinking,
                 },
             }
 
         ctx = self.builder.build(retrieved)
         gen = self.generator.generate(
-            query=q, context_text=ctx["text"], model_tag=model_tag,
+            query=q,
+            context_text=ctx["text"],
+            model_tag=model_tag,
+            enable_thinking=enable_thinking,
         )
         cites = extract_citations(gen["answer"], ctx["provenance"], self.chunks_by_id)
 
@@ -63,6 +75,7 @@ class QueryPipeline:
                 "retrieved_count": len(retrieved),
                 "context_tokens": ctx["tokens_used"],
                 "model_tag": model_tag,
+                "enable_thinking": enable_thinking,
                 "retrieval_results": [
                     {"chunk_id": cid, "score": s, "section_path": p.get("section_path", [])}
                     for cid, s, p in retrieved

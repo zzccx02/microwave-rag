@@ -63,17 +63,28 @@ class OllamaClient:
         max_tokens: int = 512,
         temperature: float = 0.1,
         model_tag: str | None = None,
+        enable_thinking: bool | None = None,
     ) -> str:
-        """Generate a response. If `model_tag` is given, override the default
-        bound at construction (for runtime model selection without rebuilding
-        the client).
+        """Generate a response.
+
+        Args:
+          model_tag: optional ollama tag override (runtime model selection).
+          enable_thinking: optional soft-switch for Qwen3-family models.
+            True  -> append `/think` to the user message (force thinking mode)
+            False -> append `/no_think` (force fast direct answer)
+            None  -> no switch appended; the model uses its default behavior
+              (DeepSeek-R1 always thinks; Qwen3 defaults to thinking).
         """
+        if enable_thinking is True:
+            user = f"{user}\n\n/think"
+        elif enable_thinking is False:
+            user = f"{user}\n\n/no_think"
         payload = self._build_payload(system, user, max_tokens, temperature, model_tag)
         with httpx.Client(timeout=self.timeout) as c:
             r = c.post(f"{self.host}/api/chat", json=payload)
             r.raise_for_status()
             data = r.json()
         content = data["message"]["content"]
-        # Always strip <think> for reasoning models. For non-reasoning models
-        # the regex matches nothing so this is a no-op.
+        # Always strip <think> blocks. For non-reasoning models or when
+        # /no_think suppresses reasoning, the regex matches nothing (no-op).
         return strip_think(content) if self.strip_reasoning else content

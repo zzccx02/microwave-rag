@@ -25,6 +25,10 @@ class QueryRequest(BaseModel):
     # Optional ollama tag override. If None, the server-side default is used.
     # Must be one of the tags listed in /models.
     model: str | None = None
+    # Optional Qwen3 thinking-mode soft-switch. None means model default;
+    # True forces /think; False forces /no_think for fast direct answers.
+    # Ignored by models without `supports_thinking`.
+    enable_thinking: bool | None = None
 
 
 class Citation(BaseModel):
@@ -44,6 +48,7 @@ class ModelOption(BaseModel):
     tag: str
     label: str
     reasoning: bool = False
+    supports_thinking: bool = False
     is_default: bool = False
 
 
@@ -73,6 +78,7 @@ def build_app(
                 tag=m["tag"],
                 label=m["label"],
                 reasoning=bool(m.get("reasoning", False)),
+                supports_thinking=bool(m.get("supports_thinking", False)),
                 is_default=(m["tag"] == _default),
             )
             for m in _models
@@ -81,7 +87,11 @@ def build_app(
 
     @app.post("/query", response_model=QueryResponse)
     def query(req: QueryRequest) -> QueryResponse:
-        out = pipeline.query(req.query, model_tag=req.model)
+        out = pipeline.query(
+            req.query,
+            model_tag=req.model,
+            enable_thinking=req.enable_thinking,
+        )
         return QueryResponse(**out)
 
     return app

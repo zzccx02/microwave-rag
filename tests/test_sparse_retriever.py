@@ -3,6 +3,10 @@ from unittest.mock import MagicMock
 from microwave_rag.retrieval.sparse import SparseRetriever
 
 
+def _result_with_points(points):
+    return MagicMock(points=points)
+
+
 def test_search_qdrant_sparse_only():
     embedder = MagicMock()
     embedder.embed.return_value = {
@@ -13,7 +17,7 @@ def test_search_qdrant_sparse_only():
         MagicMock(id="u1", score=0.7, payload={"id": "c.x.000", "content": "x"}),
     ]
     qclient = MagicMock()
-    qclient.search.return_value = fake_hits
+    qclient.query_points.return_value = _result_with_points(fake_hits)
 
     bm25 = MagicMock()
     bm25.search.return_value = []
@@ -35,7 +39,7 @@ def test_merge_qdrant_and_bm25_takes_max_score_per_chunk():
         MagicMock(id="u2", score=0.4, payload={"id": "c.001", "content": "y"}),
     ]
     qclient = MagicMock()
-    qclient.search.return_value = fake_hits
+    qclient.query_points.return_value = _result_with_points(fake_hits)
 
     bm25 = MagicMock()
     bm25.search.return_value = [
@@ -56,11 +60,11 @@ def test_merge_qdrant_and_bm25_takes_max_score_per_chunk():
 
 
 def test_uses_named_sparse_vector():
-    """Qdrant sparse vector queries need NamedSparseVector or equivalent shape."""
+    """Multi-vector collections need `using="sparse"` to disambiguate."""
     embedder = MagicMock()
     embedder.embed.return_value = {"dense": [[0.0]], "sparse": [{"1": 0.5}]}
     qclient = MagicMock()
-    qclient.search.return_value = []
+    qclient.query_points.return_value = _result_with_points([])
     bm25 = MagicMock()
     bm25.search.return_value = []
     retriever = SparseRetriever(
@@ -68,16 +72,15 @@ def test_uses_named_sparse_vector():
         bm25_index=bm25,
     )
     retriever.search("q", top_k=5)
-    args, kwargs = qclient.search.call_args
-    qv = kwargs["query_vector"]
-    assert getattr(qv, "name", None) == "sparse"
+    kwargs = qclient.query_points.call_args.kwargs
+    assert kwargs["using"] == "sparse"
 
 
 def test_bm25_only_when_qdrant_returns_nothing():
     embedder = MagicMock()
     embedder.embed.return_value = {"dense": [[0.0]], "sparse": [{}]}
     qclient = MagicMock()
-    qclient.search.return_value = []
+    qclient.query_points.return_value = _result_with_points([])
     bm25 = MagicMock()
     bm25.search.return_value = [("c.005", 1.5)]
 

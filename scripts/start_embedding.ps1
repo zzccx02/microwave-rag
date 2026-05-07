@@ -19,7 +19,11 @@ $projectRoot = Split-Path -Parent $scriptDir
 Set-Location $projectRoot
 
 $env:MODEL_NAME = "BAAI/bge-m3"
-$env:DEVICE = "cuda"
+# CPU keeps the full 16GB GPU available for ollama deepseek-r1:14b. Encoding
+# a single short query on CPU is ~300-500ms (acceptable for demo); batched
+# ingest is slower but only runs offline. Switch back to "cuda" if you have
+# a 24GB+ GPU or run ollama elsewhere.
+$env:DEVICE = "cpu"
 $env:HF_ENDPOINT = "https://hf-mirror.com"
 $env:HF_HOME = "$projectRoot\.cache\hf"
 $env:HF_HUB_ENABLE_HF_TRANSFER = "0"

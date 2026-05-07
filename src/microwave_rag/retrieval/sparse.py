@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import Any
 from qdrant_client import QdrantClient
-from qdrant_client.models import NamedSparseVector, SparseVector
+from qdrant_client.models import SparseVector
 
 from microwave_rag.indexing.embedder_client import EmbedderClient
 from microwave_rag.indexing.bm25_index import BM25Index
@@ -41,13 +41,15 @@ class SparseRetriever:
                 indices=[int(k) for k in sparse_dict.keys()],
                 values=[float(v) for v in sparse_dict.values()],
             )
-            hits = self.client.search(
+            # qdrant-client 1.13+ replaces search() with query_points()
+            result = self.client.query_points(
                 collection_name=self.collection,
-                query_vector=NamedSparseVector(name="sparse", vector=sv),
+                query=sv,
+                using="sparse",
                 limit=top_k,
                 with_payload=True,
             )
-            for h in hits:
+            for h in result.points:
                 cid = h.payload["id"]
                 score = float(h.score)
                 if cid not in merged or score > merged[cid][0]:

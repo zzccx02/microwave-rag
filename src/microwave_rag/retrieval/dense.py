@@ -1,6 +1,5 @@
 from __future__ import annotations
 from qdrant_client import QdrantClient
-from qdrant_client.models import NamedVector
 
 from microwave_rag.indexing.embedder_client import EmbedderClient
 
@@ -22,10 +21,12 @@ class DenseRetriever:
     def search(self, query: str, top_k: int = 30) -> list[tuple[str, float, dict]]:
         out = self.embedder.embed([query], return_dense=True, return_sparse=False)
         dense_vec = out["dense"][0]
-        hits = self.client.search(
+        # qdrant-client 1.13+ replaces search() with query_points()
+        result = self.client.query_points(
             collection_name=self.collection,
-            query_vector=NamedVector(name="dense", vector=dense_vec),
+            query=dense_vec,
+            using="dense",
             limit=top_k,
             with_payload=True,
         )
-        return [(h.payload["id"], float(h.score), h.payload) for h in hits]
+        return [(h.payload["id"], float(h.score), h.payload) for h in result.points]

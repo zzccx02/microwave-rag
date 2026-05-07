@@ -10,7 +10,9 @@ $projectRoot = Split-Path -Parent $scriptDir
 Set-Location $projectRoot
 
 $env:MODEL_NAME = "BAAI/bge-reranker-v2-m3"
-$env:DEVICE = "cuda"
+# CPU is enough for reranking ~50 candidates (a few hundred ms); reserve GPU
+# for the LLM (deepseek-r1:14b ~9GB) on a 16GB card.
+$env:DEVICE = "cpu"
 $env:HF_ENDPOINT = "https://hf-mirror.com"
 $env:HF_HOME = "$projectRoot\.cache\hf"
 $env:HF_HUB_ENABLE_HF_TRANSFER = "0"

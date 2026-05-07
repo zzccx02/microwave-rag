@@ -28,3 +28,7 @@ paths:
   raw_dir: data/raw
   interim_dir: data/interim
   processed_dir: data/processed
+
+indexing:
+  bm25_path: data/processed/bm25_index.pkl
+  lightrag_dir: data/processed/lightrag_storage

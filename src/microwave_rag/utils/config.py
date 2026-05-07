@@ -53,6 +53,11 @@ class ChunkingConfig(BaseModel):
     context_summary: dict[str, int] = Field(default_factory=dict)
 
 
+class IndexingConfig(BaseModel):
+    bm25_path: str = "data/processed/bm25_index.pkl"
+    lightrag_dir: str = "data/processed/lightrag_storage"
+
+
 class AppConfig(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -63,6 +68,7 @@ class AppConfig(BaseSettings):
     tokenizer: TokenizerConfig = TokenizerConfig()
     paths: PathsConfig = PathsConfig()
     chunking: ChunkingConfig = ChunkingConfig()
+    indexing: IndexingConfig = IndexingConfig()
 
 
 def load_config(

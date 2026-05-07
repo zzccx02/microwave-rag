@@ -10,10 +10,49 @@ _SECTION_REF_RE = re.compile(r"第\s*\d+\s*章[^。\n]{0,40}")
 # shown to end users.
 _INTERNAL_MARKER_RE = re.compile(r"<!--(?:formula-id|prev-formulas)[^>]*-->\s*")
 
+# Mathpix outputs sometimes emit display blocks glued to surrounding Chinese
+# text (e.g. "由有源麦克斯韦方程$$\n\\nabla..." or "$$$$" between two formulas).
+# Markdown parsers (incl. KaTeX in streamlit / VSCode preview) require display
+# blocks to be surrounded by blank lines, otherwise they fall back to inline
+# rendering and the LaTeX shows as raw text.
+_GLUED_OPEN_DOLLAR_RE = re.compile(r"(?<![\n\r$])(?<!\\)(\$\$)")
+_GLUED_CLOSE_DOLLAR_RE = re.compile(r"(\$\$)(?![\n\r$])")
+_ADJACENT_DOLLARS_RE = re.compile(r"\$\$\$\$")
+# Two `$$` separated only by whitespace+single-newline (no blank line between).
+# Strict markdown parsers want a blank line; this catches `$$\n$$`, `$$  \n  $$` etc.
+_BLOCK_TOUCHING_BLOCK_RE = re.compile(r"\$\$\s+\$\$")
+_MULTI_BLANK_RE = re.compile(r"\n{3,}")
+
+
+def _normalize_math_blocks(text: str) -> str:
+    """Ensure every $$ display block is surrounded by blank lines so markdown
+    renderers (KaTeX) recognize it. Idempotent."""
+    # First, split adjacent $$$$ (one formula's closing $$ glued to next's opening)
+    text = _ADJACENT_DOLLARS_RE.sub("$$\n\n$$", text)
+    # Insert blank line before any $$ glued to non-newline (e.g. Chinese text)
+    text = _GLUED_OPEN_DOLLAR_RE.sub(r"\n\n\1", text)
+    # Insert blank line after any $$ glued to non-newline
+    text = _GLUED_CLOSE_DOLLAR_RE.sub(r"\1\n\n", text)
+    # Force a blank line between two consecutive $$ delimiters that are only
+    # whitespace-separated. This catches `closing $$ \n opening $$` cases that
+    # the OPEN/CLOSE rules above miss because both sides are already at a
+    # newline boundary. This regex also matches the contents of intentional
+    # `$$ formula $$` blocks, which is OK for our cleanup goal: when a block
+    # contains real content (more than whitespace), `\s+` cannot bridge it
+    # because non-whitespace characters break the match.
+    text = _BLOCK_TOUCHING_BLOCK_RE.sub("$$\n\n$$", text)
+    # Collapse runs of 3+ blank lines back to 2
+    text = _MULTI_BLANK_RE.sub("\n\n", text)
+    return text
+
 
 def _clean_content(content: str) -> str:
-    """Strip pipeline-internal HTML comments before user-facing display."""
-    return _INTERNAL_MARKER_RE.sub("", content).strip()
+    """Strip pipeline-internal HTML comments and normalize math-block spacing
+    so KaTeX renders correctly (display blocks need blank lines around `$$`).
+    """
+    s = _INTERNAL_MARKER_RE.sub("", content)
+    s = _normalize_math_blocks(s)
+    return s.strip()
 
 
 def _make_snippet(content: str, max_chars: int = 1500) -> str:

@@ -112,3 +112,61 @@ def test_dedupes_repeated_chunks_in_answer():
     chunks_by_id = {"c1": {"id": "c1", "content": "ok"}}
     cites = extract_citations(answer, provenance, chunks_by_id)
     assert sum(1 for c in cites if c["chunk_id"] == "c1") == 1
+
+
+def test_dollar_glued_to_chinese_gets_blank_lines():
+    """Mathpix output frequently emits `中文文字$$\\n\\formula...` with no blank
+    line — markdown renderers won't recognize the display block. Cleaned
+    content must have a blank line before and after every `$$`."""
+    answer = "[chunk: c1]"
+    provenance = [_prov("c1", ["A"])]
+    raw = "由有源麦克斯韦方程$$\n\\nabla \\times E = 0\n$$后续文字。"
+    chunks_by_id = {"c1": {"id": "c1", "content": raw}}
+    cites = extract_citations(answer, provenance, chunks_by_id)
+    cleaned = cites[0]["content"]
+    # A blank line must precede the first $$
+    assert "由有源麦克斯韦方程\n\n$$" in cleaned
+    # And follow the closing $$
+    assert "$$\n\n后续文字" in cleaned
+
+
+def test_adjacent_dollar_pairs_get_split():
+    """`$$$$` between two glued formulas must become `$$\\n\\n$$`."""
+    answer = "[chunk: c1]"
+    provenance = [_prov("c1", ["A"])]
+    raw = "$$\n\\nabla A\n$$$$\n\\nabla B\n$$"
+    chunks_by_id = {"c1": {"id": "c1", "content": raw}}
+    cites = extract_citations(answer, provenance, chunks_by_id)
+    cleaned = cites[0]["content"]
+    assert "$$$$" not in cleaned
+    # After splitting, two distinct $$ blocks separated by blank line
+    assert cleaned.count("$$") == 4
+
+
+def test_consecutive_blocks_get_blank_line_between():
+    """Two display blocks separated only by single newline must get a blank
+    line inserted (markdown spec requires it for KaTeX recognition)."""
+    answer = "[chunk: c1]"
+    provenance = [_prov("c1", ["A"])]
+    raw = "$$\nA = 1\n$$\n$$\nB = 2\n$$"
+    chunks_by_id = {"c1": {"id": "c1", "content": raw}}
+    cites = extract_citations(answer, provenance, chunks_by_id)
+    cleaned = cites[0]["content"]
+    # Pattern $$\n$$ (two newlines = no blank between) should not appear
+    assert "$$\n$$" not in cleaned
+    # Both formulas preserved
+    assert "A = 1" in cleaned and "B = 2" in cleaned
+
+
+def test_normalization_idempotent():
+    """Running clean twice must not corrupt already-normalized content."""
+    answer = "[chunk: c1]"
+    provenance = [_prov("c1", ["A"])]
+    raw = "前文。\n\n$$\nE = mc^2 \\tag{1}\n$$\n\n后文。"
+    chunks_by_id = {"c1": {"id": "c1", "content": raw}}
+    cites_once = extract_citations(answer, provenance, chunks_by_id)
+    once = cites_once[0]["content"]
+    # Feed the cleaned output back through to verify idempotence
+    chunks_by_id_again = {"c1": {"id": "c1", "content": once}}
+    cites_twice = extract_citations(answer, provenance, chunks_by_id_again)
+    assert cites_twice[0]["content"] == once

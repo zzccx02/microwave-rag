@@ -9,18 +9,16 @@ def test_single_list_passthrough_keeps_order():
 
 def test_two_lists_fuse_by_inverse_rank():
     a = [("x", 1.0, {"id": "x"}), ("y", 0.9, {"id": "y"}), ("z", 0.8, {"id": "z"})]
-    b = [("z", 0.95, {"id": "z"}), ("y", 0.85, {"id": "y"}), ("w", 0.5, {"id": "w"})]
+    b = [("y", 0.95, {"id": "y"}), ("w", 0.85, {"id": "w"}), ("z", 0.5, {"id": "z"})]
     out = rrf_fuse(a, b, k=60)
     ids = [r[0] for r in out]
-    # y appears in both rank 2 -> highest fused score; z appears at ranks 3+1; x and w only once
-    assert ids[0] in {"y", "z"}
+    # y at ranks 1+0 = 1/61 + 1/60 ≈ 0.0331  (winner)
+    # z at ranks 2+2 = 1/62 + 1/62 ≈ 0.0323
+    # x at rank 0 only = 1/60 ≈ 0.0167
+    # w at rank 1 only = 1/61 ≈ 0.0164
+    assert ids[0] == "y"
     assert "x" in ids
     assert "w" in ids
-    # Per-list weights default to 1.0; fused score is sum of 1/(60+rank)
-    # y = 1/62 + 1/62 ≈ 0.0323
-    # z = 1/63 + 1/61 ≈ 0.0322
-    # so y > z
-    assert ids[0] == "y"
 
 
 def test_weights_apply():

@@ -40,9 +40,10 @@ class OllamaClient:
         user: str,
         max_tokens: int,
         temperature: float,
+        model_tag: str | None = None,
     ) -> dict[str, Any]:
         return {
-            "model": self.model_tag,
+            "model": model_tag or self.model_tag,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
@@ -61,11 +62,18 @@ class OllamaClient:
         user: str,
         max_tokens: int = 512,
         temperature: float = 0.1,
+        model_tag: str | None = None,
     ) -> str:
-        payload = self._build_payload(system, user, max_tokens, temperature)
+        """Generate a response. If `model_tag` is given, override the default
+        bound at construction (for runtime model selection without rebuilding
+        the client).
+        """
+        payload = self._build_payload(system, user, max_tokens, temperature, model_tag)
         with httpx.Client(timeout=self.timeout) as c:
             r = c.post(f"{self.host}/api/chat", json=payload)
             r.raise_for_status()
             data = r.json()
         content = data["message"]["content"]
+        # Always strip <think> for reasoning models. For non-reasoning models
+        # the regex matches nothing so this is a no-op.
         return strip_think(content) if self.strip_reasoning else content

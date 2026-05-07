@@ -22,6 +22,9 @@ log = get_logger("api")
 
 class QueryRequest(BaseModel):
     query: str = Field(min_length=1)
+    # Optional ollama tag override. If None, the server-side default is used.
+    # Must be one of the tags listed in /models.
+    model: str | None = None
 
 
 class Citation(BaseModel):
@@ -37,16 +40,48 @@ class QueryResponse(BaseModel):
     trace: dict[str, Any]
 
 
-def build_app(*, pipeline: QueryPipeline) -> FastAPI:
+class ModelOption(BaseModel):
+    tag: str
+    label: str
+    reasoning: bool = False
+    is_default: bool = False
+
+
+class ModelsResponse(BaseModel):
+    default: str
+    models: list[ModelOption]
+
+
+def build_app(
+    *,
+    pipeline: QueryPipeline,
+    available_models: list[dict] | None = None,
+    default_model: str | None = None,
+) -> FastAPI:
     app = FastAPI(title="microwave-rag API")
+    _models = available_models or []
+    _default = default_model or (_models[0]["tag"] if _models else "")
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/models", response_model=ModelsResponse)
+    def models() -> ModelsResponse:
+        items = [
+            ModelOption(
+                tag=m["tag"],
+                label=m["label"],
+                reasoning=bool(m.get("reasoning", False)),
+                is_default=(m["tag"] == _default),
+            )
+            for m in _models
+        ]
+        return ModelsResponse(default=_default, models=items)
+
     @app.post("/query", response_model=QueryResponse)
     def query(req: QueryRequest) -> QueryResponse:
-        out = pipeline.query(req.query)
+        out = pipeline.query(req.query, model_tag=req.model)
         return QueryResponse(**out)
 
     return app
@@ -129,7 +164,12 @@ def build_app_from_config(
         retriever=retriever, context_builder=builder, generator=generator,
         chunks_by_id=chunks_by_id,
     )
-    return build_app(pipeline=pipeline)
+    available = [m.model_dump() for m in cfg.llm.available_models]
+    return build_app(
+        pipeline=pipeline,
+        available_models=available,
+        default_model=cfg.llm.model_tag,
+    )
 
 
 # Default app for `uvicorn app.api:app`

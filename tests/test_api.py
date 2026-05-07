@@ -1,20 +1,26 @@
 # tests/test_api.py
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 from fastapi.testclient import TestClient
 from app.api import build_app
 
 
-def test_query_endpoint_returns_structured_response():
-    pipeline = MagicMock()
-    pipeline.query.return_value = {
+def _stub_pipeline_response():
+    return {
         "answer": "答案 [chunk: c1]",
         "citations": [{
             "chunk_id": "c1",
             "section_path": ["第3章", "3.2"],
             "snippet": "原文片段",
+            "content": "完整原文",
         }],
-        "trace": {"query": "q", "retrieved_count": 5, "context_tokens": 800, "retrieval_results": []},
+        "trace": {"query": "q", "retrieved_count": 5, "context_tokens": 800,
+                  "retrieval_results": [], "model_tag": None},
     }
+
+
+def test_query_endpoint_returns_structured_response():
+    pipeline = MagicMock()
+    pipeline.query.return_value = _stub_pipeline_response()
     app = build_app(pipeline=pipeline)
     client = TestClient(app)
     resp = client.post("/query", json={"query": "什么是特性阻抗"})
@@ -23,7 +29,23 @@ def test_query_endpoint_returns_structured_response():
     assert body["answer"] == "答案 [chunk: c1]"
     assert body["citations"][0]["chunk_id"] == "c1"
     assert body["trace"]["retrieved_count"] == 5
-    pipeline.query.assert_called_once_with("什么是特性阻抗")
+    # When the request omits `model`, pipeline is called with model_tag=None.
+    pipeline.query.assert_called_once_with("什么是特性阻抗", model_tag=None)
+
+
+def test_query_with_model_field_routes_to_pipeline():
+    pipeline = MagicMock()
+    pipeline.query.return_value = _stub_pipeline_response()
+    app = build_app(pipeline=pipeline)
+    client = TestClient(app)
+    resp = client.post(
+        "/query",
+        json={"query": "什么是特性阻抗", "model": "qwen2.5:14b-instruct"},
+    )
+    assert resp.status_code == 200
+    pipeline.query.assert_called_once_with(
+        "什么是特性阻抗", model_tag="qwen2.5:14b-instruct"
+    )
 
 
 def test_healthz_endpoint():
@@ -41,3 +63,41 @@ def test_query_validation_rejects_empty():
     client = TestClient(app)
     resp = client.post("/query", json={"query": ""})
     assert resp.status_code == 422
+
+
+def test_models_endpoint_returns_configured_options():
+    pipeline = MagicMock()
+    available = [
+        {"tag": "deepseek-r1:14b", "label": "R1", "reasoning": True},
+        {"tag": "qwen2.5:14b-instruct", "label": "Qwen", "reasoning": False},
+    ]
+    app = build_app(
+        pipeline=pipeline,
+        available_models=available,
+        default_model="deepseek-r1:14b",
+    )
+    client = TestClient(app)
+    resp = client.get("/models")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["default"] == "deepseek-r1:14b"
+    assert len(body["models"]) == 2
+    tags = [m["tag"] for m in body["models"]]
+    assert "deepseek-r1:14b" in tags
+    assert "qwen2.5:14b-instruct" in tags
+    # is_default is set on the matching tag
+    r1 = next(m for m in body["models"] if m["tag"] == "deepseek-r1:14b")
+    qwen = next(m for m in body["models"] if m["tag"] == "qwen2.5:14b-instruct")
+    assert r1["is_default"] is True
+    assert qwen["is_default"] is False
+
+
+def test_models_endpoint_empty_when_not_configured():
+    pipeline = MagicMock()
+    app = build_app(pipeline=pipeline)
+    client = TestClient(app)
+    resp = client.get("/models")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["default"] == ""
+    assert body["models"] == []

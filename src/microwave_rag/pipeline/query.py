@@ -27,9 +27,17 @@ class QueryPipeline:
         self.generator = generator
         self.chunks_by_id = chunks_by_id
 
-    def query(self, q: str) -> dict[str, Any]:
+    def query(self, q: str, model_tag: str | None = None) -> dict[str, Any]:
+        """Run the full retrieval+generation pipeline.
+
+        `model_tag`: optional ollama model override (e.g., "qwen2.5:14b-instruct").
+        If None, uses the model bound at AnswerGenerator construction time.
+        """
         retrieved = self.retriever.search(q)
-        log.info("retrieved {} chunks for query: {!r}", len(retrieved), q[:60])
+        log.info(
+            "retrieved {} chunks for query: {!r} (model={})",
+            len(retrieved), q[:60], model_tag or "default",
+        )
 
         if not retrieved:
             return {
@@ -37,12 +45,14 @@ class QueryPipeline:
                 "citations": [],
                 "trace": {
                     "query": q, "retrieved_count": 0, "context_tokens": 0,
-                    "retrieval_results": [],
+                    "retrieval_results": [], "model_tag": model_tag,
                 },
             }
 
         ctx = self.builder.build(retrieved)
-        gen = self.generator.generate(query=q, context_text=ctx["text"])
+        gen = self.generator.generate(
+            query=q, context_text=ctx["text"], model_tag=model_tag,
+        )
         cites = extract_citations(gen["answer"], ctx["provenance"], self.chunks_by_id)
 
         return {
@@ -52,6 +62,7 @@ class QueryPipeline:
                 "query": q,
                 "retrieved_count": len(retrieved),
                 "context_tokens": ctx["tokens_used"],
+                "model_tag": model_tag,
                 "retrieval_results": [
                     {"chunk_id": cid, "score": s, "section_path": p.get("section_path", [])}
                     for cid, s, p in retrieved

@@ -4,7 +4,12 @@ from typing import Protocol
 
 class LLMLike(Protocol):
     def generate(
-        self, system: str, user: str, max_tokens: int, temperature: float
+        self,
+        system: str,
+        user: str,
+        max_tokens: int,
+        temperature: float,
+        model_tag: str | None = None,
     ) -> str: ...
 
 
@@ -25,15 +30,26 @@ class AnswerGenerator:
         self.max_tokens = max_tokens
         self.temperature = temperature
 
-    def generate(self, *, query: str, context_text: str) -> dict:
+    def generate(
+        self,
+        *,
+        query: str,
+        context_text: str,
+        model_tag: str | None = None,
+    ) -> dict:
+        """If `model_tag` is given, route to that ollama model instead of the
+        default bound at construction. Used by the API to support per-request
+        model selection (deepseek-r1 vs qwen2.5 etc.)."""
         user = self.prompt_template.format(context=context_text, query=query)
         raw = self.llm.generate(
             system=SYSTEM_PROMPT,
             user=user,
             max_tokens=self.max_tokens,
             temperature=self.temperature,
+            model_tag=model_tag,
         )
         return {
             "answer": raw.strip(),
             "raw": raw,
+            "model_tag_used": model_tag,
         }

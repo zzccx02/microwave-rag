@@ -1,7 +1,19 @@
 llm:
   provider: ollama
   host: http://localhost:11434
+  # Default model used when /query is called without an explicit `model` field.
   model_tag: deepseek-r1:14b
+  # Models the API exposes via GET /models. Each entry must be an ollama tag
+  # already pulled (`ollama pull <tag>`). The first item is the default.
+  # deepseek-r1:14b — reasoning model, slow (~70s) but excels at multi-step derivation.
+  # qwen2.5:14b-instruct — instruct model, fast (~10-15s), great for definition/lookup.
+  available_models:
+    - tag: deepseek-r1:14b
+      label: DeepSeek-R1 14B（推理强，慢 ~70s）
+      reasoning: true
+    - tag: qwen2.5:14b-instruct
+      label: Qwen2.5 14B Instruct（速度快 ~10-15s）
+      reasoning: false
   context_window: 8192
   temperature: 0.1
   num_predict: 1024

@@ -6,10 +6,18 @@ from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+class LLMOption(BaseModel):
+    """One selectable model exposed via /models."""
+    tag: str
+    label: str
+    reasoning: bool = False
+
+
 class LLMConfig(BaseModel):
     provider: str = "ollama"
     host: str = "http://localhost:11434"
     model_tag: str = "deepseek-r1:14b"
+    available_models: list[LLMOption] = Field(default_factory=list)
     context_window: int = 8192
     temperature: float = 0.1
     num_predict: int = 1024

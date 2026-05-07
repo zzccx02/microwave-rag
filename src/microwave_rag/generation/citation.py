@@ -5,10 +5,21 @@ import regex as re
 _EXPLICIT_CHUNK_RE = re.compile(r"\[chunk:\s*([0-9A-Za-z._]+)\s*\]")
 _SECTION_REF_RE = re.compile(r"第\s*\d+\s*章[^。\n]{0,40}")
 
+# Internal markers injected by the chunking pipeline (formula-id, prev-formulas
+# overlap markers). Useful for retrieval/citation logic but should never be
+# shown to end users.
+_INTERNAL_MARKER_RE = re.compile(r"<!--(?:formula-id|prev-formulas)[^>]*-->\s*")
 
-def _make_snippet(content: str, max_chars: int = 200) -> str:
-    """First N chars of content, ellipsized."""
-    s = content.strip()
+
+def _clean_content(content: str) -> str:
+    """Strip pipeline-internal HTML comments before user-facing display."""
+    return _INTERNAL_MARKER_RE.sub("", content).strip()
+
+
+def _make_snippet(content: str, max_chars: int = 1500) -> str:
+    """User-facing short excerpt. Default 1500 chars covers a typical full chunk
+    (target_tokens=800, max=1500 per spec §6.2) so most snippets are uncut."""
+    s = _clean_content(content)
     if len(s) <= max_chars:
         return s
     return s[:max_chars] + "…"
@@ -62,9 +73,14 @@ def extract_citations(
         if not prov:
             continue
         chunk = chunks_by_id.get(cid, {})
+        raw_content = chunk.get("content", "")
         out.append({
             "chunk_id": cid,
             "section_path": prov["section_path"],
-            "snippet": _make_snippet(chunk.get("content", ""), max_chars=200),
+            # Short excerpt for compact contexts (PPT cards, mobile, etc.)
+            "snippet": _make_snippet(raw_content, max_chars=1500),
+            # Full content with internal markers stripped — for the verifier UI
+            # where the user wants to read the cited passage in full.
+            "content": _clean_content(raw_content),
         })
     return out

@@ -28,6 +28,7 @@ class Citation(BaseModel):
     chunk_id: str
     section_path: list[str]
     snippet: str
+    content: str = ""
 
 
 class QueryResponse(BaseModel):

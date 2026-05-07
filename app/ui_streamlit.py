@@ -60,7 +60,12 @@ if st.session_state.history:
     for cite in latest["data"]["citations"]:
         path = " > ".join(cite["section_path"])
         with st.expander(f"📖 {path}"):
-            st.write(cite["snippet"])
+            # Prefer full content for verification; fall back to snippet for
+            # compatibility with older API responses that didn't return content.
+            body = cite.get("content") or cite.get("snippet", "")
+            # st.markdown renders $..$ / $$..$$ via KaTeX so formula blocks
+            # (which our chunks preserve as atoms) display correctly.
+            st.markdown(body)
             st.caption(f"chunk_id: {cite['chunk_id']}")
 
     with st.expander("⚙️ Trace（调试信息）"):

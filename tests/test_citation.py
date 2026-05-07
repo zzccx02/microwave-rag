@@ -60,12 +60,50 @@ def test_fallback_to_all_provenance_when_no_explicit_markers():
 
 
 def test_snippet_is_bounded_length():
+    """Default snippet cap is 1500 chars (one chunk's worth) so most are uncut."""
     answer = "[chunk: c1] foo"
     provenance = [_prov("c1", ["A"])]
     long_content = "x" * 5000
     chunks_by_id = {"c1": {"id": "c1", "content": long_content}}
     cites = extract_citations(answer, provenance, chunks_by_id)
-    assert len(cites[0]["snippet"]) <= 220
+    # 1500 chars + the "…" ellipsis
+    assert len(cites[0]["snippet"]) <= 1501
+    assert cites[0]["snippet"].endswith("…")
+
+
+def test_full_content_field_returned_uncut():
+    """The `content` field returns the FULL chunk content (no length cap),
+    so the verifier UI can show the entire cited passage."""
+    answer = "[chunk: c1]"
+    provenance = [_prov("c1", ["A"])]
+    long_content = "x" * 5000
+    chunks_by_id = {"c1": {"id": "c1", "content": long_content}}
+    cites = extract_citations(answer, provenance, chunks_by_id)
+    assert "content" in cites[0]
+    assert len(cites[0]["content"]) == 5000
+    assert "…" not in cites[0]["content"]
+
+
+def test_internal_markers_stripped_from_snippet_and_content():
+    """`<!--formula-id:X-->` and `<!--prev-formulas:...-->` are pipeline-internal
+    markers and must not leak into user-facing strings."""
+    answer = "[chunk: c1]"
+    provenance = [_prov("c1", ["A"])]
+    raw = (
+        "<!--formula-id:3.2.5-->"
+        "本节讨论传输线方程。\n\n"
+        "<!--prev-formulas:3.2.1,3.2.2-->\n"
+        "代入式(3.2.1)即可。"
+    )
+    chunks_by_id = {"c1": {"id": "c1", "content": raw}}
+    cites = extract_citations(answer, provenance, chunks_by_id)
+    assert "<!--formula-id" not in cites[0]["snippet"]
+    assert "<!--prev-formulas" not in cites[0]["snippet"]
+    assert "<!--formula-id" not in cites[0]["content"]
+    assert "<!--prev-formulas" not in cites[0]["content"]
+    # The actual prose remains
+    assert "传输线方程" in cites[0]["content"]
+    assert "代入式(3.2.1)" in cites[0]["content"]
 
 
 def test_dedupes_repeated_chunks_in_answer():

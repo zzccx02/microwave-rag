@@ -26,6 +26,12 @@ class RerankerConfig(BaseModel):
     model_name: str = "BAAI/bge-reranker-v2-m3"
 
 
+class QdrantConfig(BaseModel):
+    url: str = "http://localhost:6333"
+    collection: str = "microwave_rag"
+    dense_dim: int = 1024
+
+
 class TokenizerConfig(BaseModel):
     hf_repo: str = "deepseek-ai/DeepSeek-R1-Distill-Qwen-14B"
     cache_dir: str = ".cache/tokenizers"
@@ -53,6 +59,7 @@ class AppConfig(BaseSettings):
     llm: LLMConfig = LLMConfig()
     embedding: EmbeddingConfig = EmbeddingConfig()
     reranker: RerankerConfig = RerankerConfig()
+    qdrant: QdrantConfig = QdrantConfig()
     tokenizer: TokenizerConfig = TokenizerConfig()
     paths: PathsConfig = PathsConfig()
     chunking: ChunkingConfig = ChunkingConfig()

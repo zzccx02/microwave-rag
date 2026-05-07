@@ -6,6 +6,7 @@ from microwave_rag.indexing.lightrag_zh_config import (
     LANGUAGE,
     EXAMPLES_ZH,
 )
+from microwave_rag.indexing.lightrag_builder import LightRAGBuilder
 
 __all__ = [
     "EmbedderClient",
@@ -16,4 +17,5 @@ __all__ = [
     "ENTITY_TYPES_ZH",
     "LANGUAGE",
     "EXAMPLES_ZH",
+    "LightRAGBuilder",
 ]

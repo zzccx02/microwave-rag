@@ -21,6 +21,10 @@ def main() -> None:
                     help="override config indexing.lightrag_dir")
     ap.add_argument("--limit", type=int, default=None,
                     help="optional cap on chunks to insert (for quick testing)")
+    ap.add_argument("--model", default="qwen3:14b",
+                    help="ollama model tag for entity extraction. qwen3:14b is "
+                         "much better at strict-format following than r1; r1 "
+                         "produces malformed/hallucinated tuples.")
     args = ap.parse_args()
 
     cfg = load_config(args.config, args.chunking)
@@ -34,8 +38,9 @@ def main() -> None:
     if args.limit is not None:
         chunks = chunks[: args.limit]
     log.info("loaded {} chunks (limit={})", len(chunks), args.limit)
+    log.info("using LLM model: {}", args.model)
 
-    llm = OllamaClient(host=cfg.llm.host, model_tag=cfg.llm.model_tag, timeout=600)
+    llm = OllamaClient(host=cfg.llm.host, model_tag=args.model, timeout=600)
     embedder = EmbedderClient(url=cfg.embedding.url)
     if not embedder.healthz():
         raise SystemExit(f"embedding service not reachable at {cfg.embedding.url}")

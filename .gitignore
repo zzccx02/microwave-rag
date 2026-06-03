@@ -16,3 +16,13 @@ data/interim/*
 data/processed/*
 !data/processed/.gitkeep
 qdrant_storage/
+
+# Caches
+.cache/
+
+# Logs
+*.log
+
+# Generated graph visualizations / smoke reports
+*.html
+_smoke_report.md

@@ -1,8 +1,12 @@
 from __future__ import annotations
+import asyncio
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from lightrag import LightRAG
+from lightrag.kg.shared_storage import initialize_pipeline_status
 from lightrag.utils import EmbeddingFunc
 from lightrag.prompt import PROMPTS
 
@@ -12,6 +16,7 @@ from microwave_rag.indexing.lightrag_zh_config import (
     ENTITY_TYPES_ZH,
     LANGUAGE,
     EXAMPLES_ZH,
+    STRONG_CONSTRAINTS,
 )
 from microwave_rag.utils.logger import get_logger
 
@@ -49,18 +54,27 @@ class LightRAGBuilder:
             history_messages: list[dict] | None = None,
             **kwargs: Any,
         ) -> str:
-            # LightRAG passes the full system+user prompt; OllamaClient already
-            # strips <think>...</think> via strip_reasoning=True (default).
+            # Append STRONG_CONSTRAINTS to whatever system prompt LightRAG provides.
+            # Constraints forbid LLM-invented types (UNKNOWN/other), enforce
+            # canonical formula naming (X.Y.Z), ban meta-words as entities,
+            # and skip refs/authors/figures.
+            base_system = system_prompt or "You are a knowledge graph specialist."
+            full_system = f"{base_system}\n\n{STRONG_CONSTRAINTS}"
+            # enable_thinking=False forces Qwen3 into /no_think mode so the LLM
+            # doesn't waste output tokens on reasoning before emitting tuples.
             return self.llm_client.generate(
-                system=system_prompt or "You are a knowledge graph specialist.",
+                system=full_system,
                 user=prompt,
                 max_tokens=kwargs.get("max_tokens", 2048),
                 temperature=kwargs.get("temperature", 0.0),
+                enable_thinking=False,
             )
 
-        async def _embedding_func(texts: list[str]) -> list[list[float]]:
+        async def _embedding_func(texts: list[str]) -> np.ndarray:
+            # LightRAG ≥1.4 nano_vector_db_impl reads `.size` off the result, so
+            # we must return a numpy array rather than a plain list.
             out = self.embedder.embed(texts, return_dense=True, return_sparse=False)
-            return out["dense"]
+            return np.array(out["dense"], dtype=np.float32)
 
         embedding_func = EmbeddingFunc(
             embedding_dim=embedding_dim,
@@ -81,14 +95,24 @@ class LightRAGBuilder:
     def insert_chunks(self, chunks: list[dict]) -> int:
         """Insert each chunk's content (with section path prefix) into LightRAG.
         Each insert triggers entity+relation extraction via the LLM, so this is
-        slow (~10-30s/chunk on deepseek-r1:14b)."""
+        slow (~10-30s/chunk on deepseek-r1:14b).
+
+        LightRAG ≥1.4 requires async initialization of storages and the shared
+        pipeline status singleton before any insert. We do init + all inserts
+        inside one event loop so the JSON storage backends share state.
+        """
+        return asyncio.run(self._ainsert_chunks(chunks))
+
+    async def _ainsert_chunks(self, chunks: list[dict]) -> int:
+        await self.rag.initialize_storages()
+        await initialize_pipeline_status()
         n = 0
         for c in chunks:
             text = c["content"]
             section_path = " > ".join(c.get("section_path", []))
             if section_path:
                 text = f"[{section_path}]\n{text}"
-            self.rag.insert(text)
+            await self.rag.ainsert(text)
             n += 1
             if n % 5 == 0:
                 log.info("inserted {}/{} chunks into lightrag", n, len(chunks))
